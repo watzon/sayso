@@ -138,13 +138,19 @@ func (a *App) overlayAnimates() bool {
 	return false
 }
 
-// toggleFromOverlay is a click on the pill or the notch: it starts or stops
-// a dictation while idle or recording, and does nothing while processing
-// or showing a notice, where Toggle would start a new one.
-func (a *App) toggleFromOverlay() {
-	switch a.state.Kind {
-	case dictation.StateIdle, dictation.StateRecording:
-		a.Toggle()
+// clickOverlay is a click on the pill or the notch. It stops a recording
+// with Stop, which ends a push-to-talk recording too and does nothing once
+// the recording has ended, and it starts one only from a bare idle overlay.
+// While processing or showing a notice it does nothing.
+func (a *App) clickOverlay() {
+	if a.d.Dictation == nil {
+		return
+	}
+	switch {
+	case a.state.Kind == dictation.StateRecording:
+		a.d.Dictation.Stop()
+	case a.state.Kind == dictation.StateIdle && !a.noticeShowing():
+		a.d.Dictation.Toggle()
 	}
 }
 
@@ -406,7 +412,7 @@ func (a *App) pillFace(c *mu.Context, p theme.Colors, idle bool) {
 				a.d.Dictation.Dismiss()
 			}
 		default:
-			a.toggleFromOverlay()
+			a.clickOverlay()
 		}
 	}
 	if a.state.Kind == dictation.StateShowing && a.state.Notice.Kind == dictation.NoticeCancelled {
@@ -715,7 +721,7 @@ func (a *App) notchView(c *mu.Context, p theme.Colors) {
 				a.notchWing(c, 1, ww, func() { a.rightWing(c, night) })
 			})
 			if clicked(c, n) {
-				a.toggleFromOverlay()
+				a.clickOverlay()
 			}
 			a.notchSlip(c, p)
 		})
