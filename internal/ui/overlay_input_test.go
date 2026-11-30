@@ -78,8 +78,8 @@ func TestRecordingPillHoverShowsStopAndAClickStops(t *testing.T) {
 	}
 	r, _ = controlBounds(tt, i18n.T("overlay.a11y.stop"))
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	if n := e.dict.count("toggle"); n != 1 {
-		t.Fatalf("a click on the stop button toggled %d times, want 1", n)
+	if n, m := e.dict.count("stop"), e.dict.count("toggle"); n != 1 || m != 0 {
+		t.Fatalf("a click on the stop button stopped %d times and toggled %d, want one stop", n, m)
 	}
 	a.StateChanged(dictation.State{Kind: dictation.StateProcessing})
 	settle()
@@ -88,8 +88,8 @@ func TestRecordingPillHoverShowsStopAndAClickStops(t *testing.T) {
 		t.Fatalf("no processing pill: %q", tt.Texts())
 	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	if n := e.dict.count("toggle"); n != 1 {
-		t.Fatalf("a click while processing toggled: %d toggles", n)
+	if n := len(e.dict.calls); n != 1 {
+		t.Fatalf("a click while processing reached the controller: %v", e.dict.calls)
 	}
 	tt.Move(0, 0)
 	settle()
@@ -118,7 +118,121 @@ func TestNotchClickOnANoticeStartsNothing(t *testing.T) {
 	a.StateChanged(dictation.State{Kind: dictation.StateRecording, Trigger: dictation.TriggerToggle})
 	settle()
 	press(t, tt, i18n.T("overlay.a11y.name"))
-	if n := e.dict.count("toggle"); n != 1 {
-		t.Fatalf("a click on the recording notch toggled %d times, want 1", n)
+	if n, m := e.dict.count("stop"), e.dict.count("toggle"); n != 1 || m != 0 {
+		t.Fatalf("a click on the recording notch stopped %d times and toggled %d, want one stop", n, m)
+	}
+}
+
+// machineDictation runs the real dictation machine behind the overlay and
+// shows each new state on the app at once, as the controller does.
+type machineDictation struct {
+	a      *App
+	m      *dictation.Machine
+	now    uint64
+	starts int
+}
+
+func (d *machineDictation) handle(k dictation.EventKind) {
+	for _, fx := range d.m.Handle(dictation.Event{Kind: k}, d.now) {
+		if fx.Kind == dictation.FxStartCapture {
+			d.starts++
+		}
+	}
+	d.a.StateChanged(d.m.State)
+}
+
+func (d *machineDictation) Toggle()          { d.handle(dictation.EvToggle) }
+func (d *machineDictation) Stop()            { d.handle(dictation.EvStop) }
+func (d *machineDictation) Cancel()          { d.handle(dictation.EvCancel) }
+func (d *machineDictation) PushToTalkDown()  { d.handle(dictation.EvPushToTalkDown) }
+func (d *machineDictation) PushToTalkUp()    { d.handle(dictation.EvPushToTalkUp) }
+func (d *machineDictation) PickStyle(string) {}
+func (d *machineDictation) Dismiss()         { d.handle(dictation.EvDismiss) }
+func (d *machineDictation) Undo()            { d.handle(dictation.EvUndo) }
+func (d *machineDictation) LastText() string { return "" }
+
+// overlayOnMachine is the pill or the notch over the real machine.
+func overlayOnMachine(t *testing.T, style config.OverlayStyle) (*App, *machineDictation, *mu.Tester, func()) {
+	e := newEnv(t)
+	a := e.a
+	a.cfg.Overlay.Style = style
+	d := &machineDictation{a: a, m: dictation.NewMachine(dictation.DefaultTiming())}
+	a.SetDictation(d)
+	w, h := PillWindowW, PillWindowH
+	if style == config.OverlayNotch {
+		w, h = NotchWindowW, NotchWindowH
+	}
+	tt := mu.NewTester(a.OverlayView, w, h)
+	click := func() {
+		t.Helper()
+		tt.Frame()
+		tt.Advance(time.Second)
+		for _, name := range []string{i18n.T("overlay.a11y.name"), i18n.T("overlay.a11y.stop"), i18n.T("overlay.a11y.start")} {
+			if r, ok := controlBounds(tt, name); ok {
+				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+				return
+			}
+		}
+		t.Fatalf("no overlay card: %q", tt.Texts())
+	}
+	return a, d, tt, click
+}
+
+var overlayStyles = []config.OverlayStyle{config.OverlayPill, config.OverlayNotch}
+
+// A click on a transient notice such as "Incognito on" starts nothing,
+// though the dictation is idle under it.
+func TestAClickOnATransientNoticeStartsNoRecording(t *testing.T) {
+	for _, style := range overlayStyles {
+		t.Run(string(style), func(t *testing.T) {
+			a, d, _, click := overlayOnMachine(t, style)
+			a.showNotice("Incognito on")
+			click()
+			if d.starts != 0 || d.m.State.Kind != dictation.StateIdle {
+				t.Fatalf("a click on the notice: %d starts, state %v", d.starts, d.m.State.Kind)
+			}
+		})
+	}
+}
+
+// A click on the overlay stops a push-to-talk recording while the hotkey is
+// held, and the hotkey's later release starts nothing.
+func TestAClickStopsAPushToTalkRecording(t *testing.T) {
+	for _, style := range overlayStyles {
+		t.Run(string(style), func(t *testing.T) {
+			_, d, _, click := overlayOnMachine(t, style)
+			d.PushToTalkDown()
+			d.now = 2000
+			click()
+			if d.m.State.Kind != dictation.StateProcessing {
+				t.Fatalf("a click on the push-to-talk recording left it %v", d.m.State.Kind)
+			}
+			d.now = 2500
+			d.PushToTalkUp()
+			if d.starts != 1 || d.m.State.Kind != dictation.StateProcessing {
+				t.Fatalf("after the release: %d starts, state %v", d.starts, d.m.State.Kind)
+			}
+		})
+	}
+}
+
+// A click on a stop button that still shows after a short recording ended
+// leaves the dictation idle and starts no new one.
+func TestAStaleStopClickStartsNoRecording(t *testing.T) {
+	for _, style := range overlayStyles {
+		t.Run(string(style), func(t *testing.T) {
+			a, d, tt, click := overlayOnMachine(t, style)
+			d.Toggle()
+			tt.Frame()
+			d.now = 200
+			d.m.Handle(dictation.Event{Kind: dictation.EvToggle}, d.now)
+			if d.m.State.Kind != dictation.StateIdle || a.state.Kind != dictation.StateRecording {
+				t.Fatalf("setup: machine %v, overlay %v", d.m.State.Kind, a.state.Kind)
+			}
+			click()
+			if d.starts != 1 || d.m.State.Kind != dictation.StateIdle {
+				t.Fatalf("a stale stop click: %d starts, state %v", d.starts, d.m.State.Kind)
+			}
+		})
 	}
 }

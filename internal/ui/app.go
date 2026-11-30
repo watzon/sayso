@@ -101,6 +101,7 @@ type Engine interface {
 // *dictation.Controller implements it.
 type Dictation interface {
 	Toggle()
+	Stop()
 	Cancel()
 	PushToTalkDown()
 	PushToTalkUp()
