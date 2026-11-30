@@ -640,7 +640,7 @@ func TestOverlayNotch(t *testing.T) {
 	a.StateChanged(dictation.State{Kind: dictation.StateRecording})
 	tt := mu.NewTester(a.OverlayView, NotchWindowW, NotchWindowH)
 	press(t, tt, i18n.T("overlay.a11y.name"))
-	if e.dict.count("toggle") != 1 {
+	if e.dict.count("stop") != 1 {
 		t.Error("clicking the notch does not stop")
 	}
 	a.StateChanged(dictation.State{Kind: dictation.StateShowing, Notice: dictation.Notice{Kind: dictation.NoticeInserted}})
