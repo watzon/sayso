@@ -127,8 +127,14 @@ var (
 
 // Objective-C runtime helpers.
 var (
-	autoreleasePoolPush func() uintptr
-	autoreleasePoolPop  func(pool uintptr)
+	autoreleasePoolPush          func() uintptr
+	autoreleasePoolPop           func(pool uintptr)
+	objcSetAssociatedObject      func(obj objc.ID, key unsafe.Pointer, value objc.ID, policy uintptr)
+	objcGetAssociatedObject      func(obj objc.ID, key unsafe.Pointer) objc.ID
+	classGetInstanceMethod       func(cls objc.Class, s objc.SEL) uintptr
+	classGetMethodImplementation func(cls objc.Class, s objc.SEL) objc.IMP
+	methodGetTypeEncoding        func(m uintptr) string
+	classReplaceMethod           func(cls objc.Class, s objc.SEL, imp objc.IMP, types string) objc.IMP
 )
 
 // Values of AVFoundation and AppKit globals.
@@ -242,6 +248,12 @@ func bindDarwin() error {
 	lib := openLib(pathLibObjC)
 	purego.RegisterLibFunc(&autoreleasePoolPush, lib, "objc_autoreleasePoolPush")
 	purego.RegisterLibFunc(&autoreleasePoolPop, lib, "objc_autoreleasePoolPop")
+	purego.RegisterLibFunc(&objcSetAssociatedObject, lib, "objc_setAssociatedObject")
+	purego.RegisterLibFunc(&objcGetAssociatedObject, lib, "objc_getAssociatedObject")
+	purego.RegisterLibFunc(&classGetInstanceMethod, lib, "class_getInstanceMethod")
+	purego.RegisterLibFunc(&classGetMethodImplementation, lib, "class_getMethodImplementation")
+	purego.RegisterLibFunc(&methodGetTypeEncoding, lib, "method_getTypeEncoding")
+	purego.RegisterLibFunc(&classReplaceMethod, lib, "class_replaceMethod")
 
 	// Loading the frameworks registers their Objective-C classes.
 	openLib(pathFoundation)
