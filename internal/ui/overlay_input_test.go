@@ -236,3 +236,37 @@ func TestAStaleStopClickStartsNoRecording(t *testing.T) {
 		})
 	}
 }
+
+// A press on the stop button that outlives the recording, here a short
+// push-to-talk the release discards, starts no new one on mouse-up: the
+// press stops, as it began on a recording.
+func TestAPressBegunOnStopStartsNothingAfterTheRecordingEnds(t *testing.T) {
+	for _, style := range overlayStyles {
+		t.Run(string(style), func(t *testing.T) {
+			_, d, tt, _ := overlayOnMachine(t, style)
+			d.PushToTalkDown()
+			tt.Frame()
+			tt.Advance(time.Second)
+			r, ok := controlBounds(tt, i18n.T("overlay.a11y.name"))
+			if !ok {
+				r, ok = controlBounds(tt, i18n.T("overlay.a11y.stop"))
+			}
+			if !ok {
+				t.Fatalf("no overlay card: %q", tt.Texts())
+			}
+			x, y := r.X+r.W/2, r.Y+r.H/2
+			tt.Press(x, y)
+			d.now = 200
+			d.PushToTalkUp()
+			if d.m.State.Kind != dictation.StateIdle {
+				t.Fatalf("setup: the short push-to-talk left %v", d.m.State.Kind)
+			}
+			tt.Frame()
+			tt.Release(x, y)
+			tt.Frame()
+			if d.starts != 1 || d.m.State.Kind != dictation.StateIdle {
+				t.Fatalf("mouse-up after the recording ended: %d starts, state %v", d.starts, d.m.State.Kind)
+			}
+		})
+	}
+}
