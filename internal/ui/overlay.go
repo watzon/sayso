@@ -138,8 +138,15 @@ func (a *App) overlayAnimates() bool {
 	return false
 }
 
-// OverlayClickThrough is true while recording: clicks reach the app below.
-func (a *App) OverlayClickThrough() bool { return a.state.Kind == dictation.StateRecording }
+// toggleFromOverlay is a click on the pill or the notch: it starts or stops
+// a dictation while idle or recording, and does nothing while processing
+// or showing a notice, where Toggle would start a new one.
+func (a *App) toggleFromOverlay() {
+	switch a.state.Kind {
+	case dictation.StateIdle, dictation.StateRecording:
+		a.Toggle()
+	}
+}
 
 // SetPreviewBelow tells the pill which half of the display it is in.
 func (a *App) SetPreviewBelow(below bool) { a.ov.previewBelow = below }
@@ -399,7 +406,7 @@ func (a *App) pillFace(c *mu.Context, p theme.Colors, idle bool) {
 				a.d.Dictation.Dismiss()
 			}
 		default:
-			a.Toggle()
+			a.toggleFromOverlay()
 		}
 	}
 	if a.state.Kind == dictation.StateShowing && a.state.Notice.Kind == dictation.NoticeCancelled {
@@ -428,14 +435,14 @@ func (a *App) pillContent(c *mu.Context, p theme.Colors, b mu.Element, hover boo
 		debossed(mu.Box(c).Size(36, 36).Shrink(0).Radius(99).Justify(mu.Center).AlignItems(mu.Center), p).Children(func() {
 			if hover {
 				// A click anywhere on the pill stops, so hover shows a stop button.
-				mu.Box(c).Size(12, 12).Radius(3).Background(p.Accent)
+				mu.Box(a.k(c, "overlay.stop")).Size(12, 12).Radius(3).Background(p.Accent)
 				return
 			}
 			pulse := float32(0)
 			if !reduceMotion(c) {
 				pulse = float32(math.Sin(float64(seconds(c))*2.4))*0.5 + 0.5
 			}
-			mu.Box(c).Size(12, 12).Radius(99).Background(p.Accent).
+			mu.Box(a.k(c, "overlay.dot")).Size(12, 12).Radius(99).Background(p.Accent).
 				Shadow(0, 0, 0, 3+2*pulse, p.Accent.Alpha(0.16+0.1*pulse)).Shadow(0, 1, 1, 0, mu.RGBA(0x14, 0x18, 0x3C, 0.35))
 		})
 		inkWaveform(c, a.wave.points(28), seconds(c), p.Ink).Size(232, 36).Shrink(0)
@@ -708,7 +715,7 @@ func (a *App) notchView(c *mu.Context, p theme.Colors) {
 				a.notchWing(c, 1, ww, func() { a.rightWing(c, night) })
 			})
 			if clicked(c, n) {
-				a.Toggle()
+				a.toggleFromOverlay()
 			}
 			a.notchSlip(c, p)
 		})

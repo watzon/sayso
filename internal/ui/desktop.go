@@ -107,13 +107,23 @@ func (d *Desktop) Start(showHub bool) {
 
 func (d *Desktop) overlaySize() (int, int) { return OverlayWindowSize(d.a.cfg.Overlay) }
 
-func (d *Desktop) newOverlay() *mygo.Window {
-	w, h := d.overlaySize()
-	win := mygo.NewWindow(mygo.WindowOptions{
+// overlayOptions are the overlay window's options. On macOS it must be a
+// panel: a plain window's surface tracks the pointer only while Sayso is
+// the active app, which it never is, so the pill showed no hover, and a
+// press on it activated Sayso. MyGo makes an always-on-top frameless
+// window an overlay on Linux, but a panel a launcher there.
+func overlayOptions(w, h int, content mygo.Content) mygo.WindowOptions {
+	return mygo.WindowOptions{
 		Title: "Sayso Overlay", Width: w, Height: h, Hidden: true, Frameless: true, Transparent: true,
 		AlwaysOnTop: true, SkipTaskbar: true, DisableResize: true, DisableMinimize: true, DisableMaximize: true,
-		DisableFullScreen: true, DisableShadow: true, Content: mu.View(d.a.OverlayView),
-	})
+		DisableFullScreen: true, DisableShadow: true, Panel: runtime.GOOS == "darwin", Content: content,
+	}
+}
+
+func (d *Desktop) newOverlay() *mygo.Window {
+	w, h := d.overlaySize()
+	win := mygo.NewWindow(overlayOptions(w, h, mu.View(d.a.OverlayView)))
+	platform.KeepOverlayInactive(win.NativeHandle())
 	win.SetVisibleOnAllWorkspaces(true)
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !d.quitting {

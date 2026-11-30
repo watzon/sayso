@@ -17,16 +17,18 @@ type fakeOverlay struct {
 	visible      bool
 	x, y, w, h   int
 	sizes, moves int
+	ignoring     bool
+	region       []mygo.Rectangle
 }
 
-func (o *fakeOverlay) IsVisible() bool                 { return o.visible }
-func (o *fakeOverlay) ShowInactive()                   { o.visible = true }
-func (o *fakeOverlay) Hide()                           { o.visible = false }
-func (o *fakeOverlay) SetSize(w, h int)                { o.w, o.h = w, h; o.sizes++ }
-func (o *fakeOverlay) SetPosition(x, y int)            { o.x, o.y = x, y; o.moves++ }
-func (o *fakeOverlay) Position() (int, int)            { return o.x, o.y }
-func (o *fakeOverlay) SetIgnoreMouseEvents(bool)       {}
-func (o *fakeOverlay) SetInputRegion([]mygo.Rectangle) {}
+func (o *fakeOverlay) IsVisible() bool                   { return o.visible }
+func (o *fakeOverlay) ShowInactive()                     { o.visible = true }
+func (o *fakeOverlay) Hide()                             { o.visible = false }
+func (o *fakeOverlay) SetSize(w, h int)                  { o.w, o.h = w, h; o.sizes++ }
+func (o *fakeOverlay) SetPosition(x, y int)              { o.x, o.y = x, y; o.moves++ }
+func (o *fakeOverlay) Position() (int, int)              { return o.x, o.y }
+func (o *fakeOverlay) SetIgnoreMouseEvents(v bool)       { o.ignoring = v }
+func (o *fakeOverlay) SetInputRegion(r []mygo.Rectangle) { o.region = r }
 
 func (o *fakeOverlay) at() mygo.Point { return mygo.Point{X: o.x, Y: o.y} }
 
