@@ -29,6 +29,7 @@ type fakeDictation struct {
 }
 
 func (f *fakeDictation) Toggle()             { f.calls = append(f.calls, "toggle") }
+func (f *fakeDictation) Stop()               { f.calls = append(f.calls, "stop") }
 func (f *fakeDictation) Cancel()             { f.calls = append(f.calls, "cancel") }
 func (f *fakeDictation) PushToTalkDown()     { f.calls = append(f.calls, "ptt-down") }
 func (f *fakeDictation) PushToTalkUp()       { f.calls = append(f.calls, "ptt-up") }

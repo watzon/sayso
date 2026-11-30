@@ -57,6 +57,9 @@ type overlayState struct {
 	// text is the preview's paragraph, whose height says when it scrolls.
 	text    mu.Handle
 	hovered bool // the pointer is over the pill, which opens it
+	// press is the state the card showed as the pointer went down on it,
+	// and lastPress the one held in the frame before.
+	press, lastPress overlayPress
 	// The motions (Rust overlay/motion.rs): the pill's card eases to the
 	// size of each state, grows in and shrinks out; the slip grows out of
 	// the pill (or feeds out of the notch) and goes back; the notch's
@@ -138,8 +141,48 @@ func (a *App) overlayAnimates() bool {
 	return false
 }
 
-// OverlayClickThrough is true while recording: clicks reach the app below.
-func (a *App) OverlayClickThrough() bool { return a.state.Kind == dictation.StateRecording }
+// clickOverlay is a click on the pill or the notch. It stops a recording
+// with Stop, which ends a push-to-talk recording too and does nothing once
+// the recording has ended, and it starts one only from a bare idle overlay.
+// While processing or showing a notice it does nothing.
+func (a *App) clickOverlay() {
+	if a.d.Dictation == nil {
+		return
+	}
+	switch {
+	case a.state.Kind == dictation.StateRecording:
+		a.d.Dictation.Stop()
+	case a.state.Kind == dictation.StateIdle && !a.noticeShowing():
+		a.d.Dictation.Toggle()
+	}
+}
+
+type overlayPress struct {
+	down   bool
+	kind   dictation.StateKind
+	notice bool
+}
+
+// overlayClicked reports a click on the card that ends a press begun in the
+// state the card still shows. A press begun on Stop whose recording ends
+// before mouse-up so does nothing, and never starts a new one.
+func (a *App) overlayClicked(c *mu.Context, el mu.Element) bool {
+	now := overlayPress{true, a.state.Kind, a.noticeShowing()}
+	if el.Pressed() {
+		a.ov.press = a.ov.lastPress
+		if !a.ov.press.down {
+			a.ov.press = now
+		}
+	}
+	if !clicked(c, el) {
+		return false
+	}
+	at := a.ov.lastPress
+	if !at.down {
+		at = now
+	}
+	return at == now
+}
 
 // SetPreviewBelow tells the pill which half of the display it is in.
 func (a *App) SetPreviewBelow(below bool) { a.ov.previewBelow = below }
@@ -170,6 +213,7 @@ func (a *App) OverlayView(c *mu.Context) {
 	a.wave.advance(c.Now())
 	a.writePreview(c)
 	a.ov.cardShown = false
+	a.ov.lastPress, a.ov.press = a.ov.press, overlayPress{}
 	if a.cfg.Overlay.Style == config.OverlayNotch {
 		c.SetZoom(1)
 		a.ov.slipM.exit = exitFold
@@ -392,14 +436,14 @@ func (a *App) pillFace(c *mu.Context, p theme.Colors, idle bool) {
 		}
 		a.pillContent(c, p, b, hover)
 	})
-	if clicked(c, b) {
+	if a.overlayClicked(c, b) {
 		switch a.state.Kind {
 		case dictation.StateShowing:
 			if a.d.Dictation != nil {
 				a.d.Dictation.Dismiss()
 			}
 		default:
-			a.Toggle()
+			a.clickOverlay()
 		}
 	}
 	if a.state.Kind == dictation.StateShowing && a.state.Notice.Kind == dictation.NoticeCancelled {
@@ -428,14 +472,14 @@ func (a *App) pillContent(c *mu.Context, p theme.Colors, b mu.Element, hover boo
 		debossed(mu.Box(c).Size(36, 36).Shrink(0).Radius(99).Justify(mu.Center).AlignItems(mu.Center), p).Children(func() {
 			if hover {
 				// A click anywhere on the pill stops, so hover shows a stop button.
-				mu.Box(c).Size(12, 12).Radius(3).Background(p.Accent)
+				mu.Box(a.k(c, "overlay.stop")).Size(12, 12).Radius(3).Background(p.Accent)
 				return
 			}
 			pulse := float32(0)
 			if !reduceMotion(c) {
 				pulse = float32(math.Sin(float64(seconds(c))*2.4))*0.5 + 0.5
 			}
-			mu.Box(c).Size(12, 12).Radius(99).Background(p.Accent).
+			mu.Box(a.k(c, "overlay.dot")).Size(12, 12).Radius(99).Background(p.Accent).
 				Shadow(0, 0, 0, 3+2*pulse, p.Accent.Alpha(0.16+0.1*pulse)).Shadow(0, 1, 1, 0, mu.RGBA(0x14, 0x18, 0x3C, 0.35))
 		})
 		inkWaveform(c, a.wave.points(28), seconds(c), p.Ink).Size(232, 36).Shrink(0)
@@ -707,8 +751,8 @@ func (a *App) notchView(c *mu.Context, p theme.Colors) {
 				mu.Box(c).Width(notchCamera).Shrink(0)
 				a.notchWing(c, 1, ww, func() { a.rightWing(c, night) })
 			})
-			if clicked(c, n) {
-				a.Toggle()
+			if a.overlayClicked(c, n) {
+				a.clickOverlay()
 			}
 			a.notchSlip(c, p)
 		})
