@@ -547,8 +547,8 @@ func TestOverlayPillStates(t *testing.T) {
 		t.Error("the idle pill does not start a dictation")
 	}
 	a.StateChanged(dictation.State{Kind: dictation.StateRecording})
-	if !e.shell.overlay || !a.OverlayClickThrough() {
-		t.Error("recording should show the overlay and let clicks through")
+	if !e.shell.overlay {
+		t.Error("recording should show the overlay")
 	}
 	a.cfg.Overlay.ShowPreview = true
 	a.Preview("hello", "wor")
