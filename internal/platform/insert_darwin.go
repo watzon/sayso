@@ -272,6 +272,9 @@ func (m *macInserter) insert(text string, opts InsertOptions) InsertResult {
 	if !macCanReceiveText() {
 		return InsertResult{Method: "not_inserted", Err: errors.New("no focused text field")}
 	}
+	if before, ok := readTextBeforeCursor(); ok {
+		text = adjustMidSentenceCase(text, before)
+	}
 	if opts.TrailingSpace {
 		text += " "
 	}
