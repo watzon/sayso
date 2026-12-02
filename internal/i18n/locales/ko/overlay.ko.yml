@@ -27,6 +27,7 @@ overlay:
     applying_style: "스타일 적용 중"
     inserting: "삽입 중"
     transcribing: "전사 중"
+    awaiting_destination: "앱이 전환됨"
   preview_loading: "실시간 미리보기 로드 중"
   inserted: "삽입됨"
   inserted_raw: "향상 없이 삽입됨"
@@ -34,6 +35,7 @@ overlay:
   undo: "실행 취소"
   dismiss: "닫기"
   copy_text: "텍스트 복사"
+  insert_here: "여기에 삽입"
   to_dictate: "받아쓰기"
   error:
     cloud_provider_not_set_up: "이 모델의 클라우드 제공업체가 설정되지 않았어요."

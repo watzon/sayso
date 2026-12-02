@@ -251,11 +251,12 @@ type ModelsSection struct {
 
 // Insertion is [insertion].
 type Insertion struct {
-	RestoreClipboard bool
-	RestoreDelayMs   uint64
-	TypeInApps       []string
-	SmartSpacing     bool
-	TrailingSpace    bool
+	RestoreClipboard    bool
+	RestoreDelayMs      uint64
+	TypeInApps          []string
+	SmartSpacing        bool
+	TrailingSpace       bool
+	WarnBeforeAppSwitch bool
 }
 
 // TextToInsert adds the trailing space when the text ends in a non-space.
@@ -694,6 +695,7 @@ func readInsertion(v any) (Insertion, error) {
 	r.strings("type_in_apps", &i.TypeInApps)
 	r.boolean("smart_spacing", &i.SmartSpacing)
 	r.boolean("trailing_space", &i.TrailingSpace)
+	r.boolean("warn_before_app_switch", &i.WarnBeforeAppSwitch)
 	return i, r.err
 }
 
@@ -987,7 +989,8 @@ func (c Config) ToTOML() string {
 		typeIn = []string{}
 	}
 	root.Set("insertion", newTable().Set("restore_clipboard", in.RestoreClipboard).Set("restore_delay_ms", in.RestoreDelayMs).
-		Set("type_in_apps", stringsToAny(typeIn)).Set("smart_spacing", in.SmartSpacing).Set("trailing_space", in.TrailingSpace))
+		Set("type_in_apps", stringsToAny(typeIn)).Set("smart_spacing", in.SmartSpacing).Set("trailing_space", in.TrailingSpace).
+		Set("warn_before_app_switch", in.WarnBeforeAppSwitch))
 
 	o := c.Overlay
 	root.Set("overlay", newTable().Set("style", string(o.Style)).Set("notch_on_other_displays", o.NotchOnOtherDisplays).

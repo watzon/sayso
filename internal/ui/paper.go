@@ -437,6 +437,23 @@ func (a *App) appIcon(bundle string) *mu.Bitmap {
 	return nil
 }
 
+// PreloadAppIcons warms the icon cache in the background for currently open
+// GUI apps so switching apps mid-dictation shows real icons immediately.
+func (a *App) PreloadAppIcons() {
+	if a.d.Platform == nil || a.d.Platform.AppIcons == nil {
+		return
+	}
+	lister, ok := a.d.Platform.AppIcons.(interface{ RunningAppBundles() []string })
+	if !ok {
+		return
+	}
+	go func() {
+		for _, bundle := range lister.RunningAppBundles() {
+			a.appIcon(bundle)
+		}
+	}()
+}
+
 // installedNames are the names of the installed apps among bundles, read
 // once off the UI thread. ok is false until all of them are read.
 func (a *App) installedNames(bundles []string) (names map[string]string, ok bool) {

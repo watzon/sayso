@@ -271,6 +271,7 @@ func (c *Controller) loop() {
 			f()
 		case <-tick.C:
 			c.dispatch(Event{Kind: EvTick})
+			c.pollDestination()
 		case <-c.quit:
 			return
 		}
@@ -289,7 +290,7 @@ func (c *Controller) loop() {
 // maximum duration) and a notice that goes away by itself.
 func (c *Controller) needsTick() bool {
 	s := c.machine.State
-	return s.Kind == StateRecording || s.Kind == StateShowing && !s.Stays
+	return s.Kind == StateRecording || (s.Kind == StateProcessing && s.Stage == StageAwaitingDestination) || (s.Kind == StateShowing && !s.Stays)
 }
 
 // do runs f on the controller goroutine.
@@ -337,6 +338,7 @@ const mediaQuitWait = 3 * time.Second
 func (c *Controller) Dispatch(e Event) { c.do(func() { c.dispatch(e) }) }
 
 func (c *Controller) Toggle()         { c.Dispatch(Event{Kind: EvToggle}) }
+func (c *Controller) ConfirmInsert()  { c.Dispatch(Event{Kind: EvConfirmInsert}) }
 func (c *Controller) PushToTalkDown() { c.Dispatch(Event{Kind: EvPushToTalkDown}) }
 func (c *Controller) PushToTalkUp()   { c.Dispatch(Event{Kind: EvPushToTalkUp}) }
 func (c *Controller) Cancel()         { c.Dispatch(Event{Kind: EvCancel}) }
@@ -1029,13 +1031,13 @@ func (c *Controller) applyStyle(id SessionID, text string) {
 		}
 		slog.Info("enhance: not used", "style", styleID, "ai_enabled", c.config().AI.Enabled, "provider_found", ok, "provider", provider.ID)
 		s.enhance = &store.EnhanceOutcome{Result: store.EnhanceNotUsed}
-		c.dispatch(Event{Kind: EvReadyToInsert, Session: id, Text: text})
+		c.readyToInsert(id, Event{Text: text})
 		return
 	}
 	if provider.NeedsModel() {
 		slog.Warn("enhance: no model is chosen", "provider", provider.ID, "kind", provider.Kind)
 		s.enhance = &store.EnhanceOutcome{Result: store.EnhanceFailed, ProviderID: provider.ID, Reason: "no model is chosen for it"}
-		c.dispatch(Event{Kind: EvReadyToInsert, Session: id, Text: text, HasEnhanceErr: true, EnhanceError: msg("overlay.error.no_model_chosen", "provider", provider.ID).String()})
+		c.readyToInsert(id, Event{Text: text, HasEnhanceErr: true, EnhanceError: msg("overlay.error.no_model_chosen", "provider", provider.ID).String()})
 		return
 	}
 	c.dispatch(Event{Kind: EvEnhanceStarted, Session: id})
@@ -1073,13 +1075,60 @@ func (c *Controller) applyStyle(id SessionID, text string) {
 				c.notice(cleanupNoticeMessage(n, name))
 			}
 			applied := e.Result == store.EnhanceApplied && !(out.Notice != nil && out.Notice.Kind == "cleanup_only")
-			ev := Event{Kind: EvReadyToInsert, Session: id, Text: out.Text, HasEnhanceErr: out.EnhanceError != nil, EnhanceError: enhanceErr}
+			ev := Event{Text: out.Text, HasEnhanceErr: out.EnhanceError != nil, EnhanceError: enhanceErr}
 			if applied {
 				ev.StyleName = name
 			}
-			c.dispatch(ev)
+			c.readyToInsert(id, ev)
 		})
 	}()
+}
+
+func (c *Controller) readyToInsert(id SessionID, ev Event) {
+	ev.Kind = EvReadyToInsert
+	ev.Session = id
+	cfg := c.config()
+	s := c.session(id)
+	if cfg.Insertion.WarnBeforeAppSwitch && s.app != nil && c.d.Platform.Context != nil {
+		if cur, err := c.d.Platform.Context.ActiveApp(); err == nil && isDifferentApp(*s.app, cur) {
+			ev.AwaitDestination = true
+			ev.OriginName, ev.OriginBundle = s.app.Name, s.app.BundleID
+			ev.CurrentName, ev.CurrentBundle = cur.Name, cur.BundleID
+		}
+	}
+	c.dispatch(ev)
+}
+
+func (c *Controller) pollDestination() {
+	st := c.machine.State
+	if st.Kind != StateProcessing || st.Stage != StageAwaitingDestination || c.d.Platform.Context == nil {
+		return
+	}
+	s := c.sessions[st.Session]
+	if s == nil || s.app == nil {
+		return
+	}
+	cur, err := c.d.Platform.Context.ActiveApp()
+	if err != nil || (cur.Name == "" && cur.BundleID == "") {
+		return
+	}
+	if !isDifferentApp(*s.app, cur) {
+		c.dispatch(Event{Kind: EvConfirmInsert, Session: st.Session})
+		return
+	}
+	if cur.Name != st.CurrentName || cur.BundleID != st.CurrentBundle {
+		c.dispatch(Event{Kind: EvDestinationChanged, Session: st.Session, CurrentName: cur.Name, CurrentBundle: cur.BundleID})
+	}
+}
+
+func isDifferentApp(origin, cur platform.ActiveApp) bool {
+	if cur.Name == "" && cur.BundleID == "" {
+		return false
+	}
+	if origin.BundleID != "" && cur.BundleID != "" {
+		return origin.BundleID != cur.BundleID
+	}
+	return origin.Name != "" && cur.Name != "" && origin.Name != cur.Name
 }
 
 func providerName(cfg *config.Config, id string) string {

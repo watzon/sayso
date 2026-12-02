@@ -199,6 +199,10 @@ type overlayLayoutKey struct {
 	stage         dictation.Stage
 	notice        dictation.NoticeKind
 	styleName     string
+	originName    string
+	originBundle  string
+	currentName   string
+	currentBundle string
 	hovered       bool
 	lastNotice    string
 	noticeShowing bool
@@ -209,8 +213,13 @@ type overlayLayoutKey struct {
 
 // overlayLayout names what the card shows, for OverlayView.
 func (a *App) overlayLayout() overlayLayoutKey {
-	return overlayLayoutKey{true, a.state.Kind, a.state.Stage, a.state.Notice.Kind, a.state.Notice.StyleName, a.ov.hovered, a.lastNotice,
-		a.noticeShowing(), a.incognito, a.cfg.Overlay.Size, a.cfg.Overlay.Style}
+	return overlayLayoutKey{true, a.state.Kind, a.state.Stage, a.state.Notice.Kind, a.state.Notice.StyleName,
+		a.state.OriginName, a.state.OriginBundle, a.state.CurrentName, a.state.CurrentBundle,
+		a.ov.hovered, a.lastNotice, a.noticeShowing(), a.incognito, a.cfg.Overlay.Size, a.cfg.Overlay.Style}
+}
+
+func (a *App) awaitingDestination() bool {
+	return a.state.Kind == dictation.StateProcessing && a.state.Stage == dictation.StageAwaitingDestination
 }
 
 // overlayPhaseKey names the state the card shows.
@@ -336,6 +345,7 @@ func (a *App) cardPresent() bool {
 func (a *App) pill(c *mu.Context, p theme.Colors) {
 	present := a.cardPresent()
 	failed := a.state.Kind == dictation.StateShowing && a.state.Notice.Kind == dictation.NoticeInsertFailed
+	awaiting := a.awaitingDestination()
 	idle := a.state.Kind == dictation.StateIdle && !a.noticeShowing()
 	var content func()
 	if present {
@@ -343,6 +353,10 @@ func (a *App) pill(c *mu.Context, p theme.Colors) {
 			mu.Row(c).Opacity(a.ov.fade).AlignItems(mu.Center).Children(func() {
 				if failed {
 					mu.Column(c).Width(320).Padding(14, 0, 12, 0).PaddingStart(16).PaddingEnd(14).Gap(10).Role(mu.RoleStatus).Children(func() { a.failedBody(c, p) })
+					return
+				}
+				if awaiting {
+					a.destinationWarningPill(c, p)
 					return
 				}
 				a.pillFace(c, p, idle)
@@ -554,6 +568,44 @@ func (a *App) failedBody(c *mu.Context, p theme.Colors) {
 			if ctl != nil {
 				ctl.Dismiss()
 			}
+		}
+	})
+}
+
+func (a *App) destinationAppsRow(c *mu.Context, p theme.Colors, iconSize, maxName float32) {
+	mu.Row(c).Gap(6).AlignItems(mu.Center).Shrink(1).Children(func() {
+		a.appBadge(c, a.state.OriginName, a.state.OriginBundle, iconSize)
+		if a.state.OriginName != "" {
+			uiText(c, a.state.OriginName, a.ts(13), 500, p.Graphite).SingleLine().Ellipsis("…").MaxWidth(maxName)
+		}
+		if a.state.CurrentName != "" {
+			uiText(c, "→", a.ts(13), 500, p.Graphite).SingleLine()
+			a.appBadge(c, a.state.CurrentName, a.state.CurrentBundle, iconSize)
+			uiText(c, a.state.CurrentName, a.ts(13), 600, p.Ink).SingleLine().Ellipsis("…").MaxWidth(maxName)
+		}
+	})
+}
+
+func (a *App) destinationWarningPill(c *mu.Context, p theme.Colors) {
+	mu.Row(c).Padding(8, 12).Gap(10).AlignItems(mu.Center).Role(mu.RoleStatus).Children(func() {
+		a.destinationAppsRow(c, p, 20, 96)
+		if a.button(c, p, "overlay.insert_here", i18n.T("overlay.insert_here"), bopt{kind: btnPrimary, size: sizeSmall}) {
+			a.ConfirmInsert()
+		}
+		if a.button(c, p, "overlay.dismiss", i18n.T("overlay.dismiss"), bopt{size: sizeSmall}) && a.d.Dictation != nil {
+			a.d.Dictation.Cancel()
+		}
+	})
+}
+
+func (a *App) destinationWarningNotch(c *mu.Context, p theme.Colors) {
+	a.destinationAppsRow(c, p, 18, 110)
+	mu.Row(c).Gap(6).Justify(mu.End).Children(func() {
+		if a.button(c, p, "overlay.dismiss", i18n.T("overlay.dismiss"), bopt{size: sizeSmall}) && a.d.Dictation != nil {
+			a.d.Dictation.Cancel()
+		}
+		if a.button(c, p, "overlay.insert_here", i18n.T("overlay.insert_here"), bopt{kind: btnPrimary, size: sizeSmall}) {
+			a.ConfirmInsert()
 		}
 	})
 }
@@ -807,7 +859,8 @@ func (a *App) notchSlip(c *mu.Context, p theme.Colors) {
 		notice = false
 	}
 	loading := a.state.Kind == dictation.StateRecording && !live && a.previewLoading()
-	present := live || notice || loading
+	awaiting := a.awaitingDestination()
+	present := live || notice || loading || awaiting
 	if present {
 		// A notice has its own slip: when it goes, the slip feeds back in
 		// empty, not with an old preview.
@@ -828,6 +881,9 @@ func (a *App) notchSlip(c *mu.Context, p theme.Colors) {
 					a.inkText(c, p, previewSpans(&a.ov.pen, notchSlipLetters, p), notchSlipW-36, 16, 23.0/16)
 				case loading:
 					loadingLine(c, p, 15, 21)
+				case awaiting:
+					slip.Gap(10)
+					a.destinationWarningNotch(c, p)
 				case a.state.Kind == dictation.StateShowing && a.state.Notice.Kind == dictation.NoticeInsertFailed:
 					slip.Gap(10)
 					a.failedBody(c, p)

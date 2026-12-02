@@ -34,6 +34,7 @@ func (f *fakeDictation) PushToTalkDown()     { f.calls = append(f.calls, "ptt-do
 func (f *fakeDictation) PushToTalkUp()       { f.calls = append(f.calls, "ptt-up") }
 func (f *fakeDictation) PickStyle(id string) { f.calls = append(f.calls, "style:"+id) }
 func (f *fakeDictation) Dismiss()            { f.calls = append(f.calls, "dismiss") }
+func (f *fakeDictation) ConfirmInsert()      { f.calls = append(f.calls, "confirm_insert") }
 func (f *fakeDictation) Undo()               { f.calls = append(f.calls, "undo") }
 func (f *fakeDictation) LastText() string    { return f.last }
 

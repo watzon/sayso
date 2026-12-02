@@ -143,3 +143,44 @@ func TestOverlayOnlyTheCardTakesTheMouse(t *testing.T) {
 		t.Errorf("region %+v in a %dx%d window", r, w, h)
 	}
 }
+
+type yieldShell struct {
+	regionShell
+	yielded int
+}
+
+func (s *yieldShell) YieldOverlayFocus() { s.yielded++ }
+
+func TestDestinationWarningOffersInsertionInBothOverlayStyles(t *testing.T) {
+	for _, style := range []config.OverlayStyle{config.OverlayPill, config.OverlayNotch} {
+		t.Run(string(style), func(t *testing.T) {
+			env := newEnv(t)
+			a := env.a
+			sh := &yieldShell{regionShell: regionShell{fakeShell: &fakeShell{}}}
+			a.d.Shell = sh
+			a.cfg.Overlay.Style = style
+			a.cfg.Insertion.WarnBeforeAppSwitch = true
+			a.StateChanged(dictation.State{
+				Kind:          dictation.StateProcessing,
+				Stage:         dictation.StageAwaitingDestination,
+				OriginName:    "Mail",
+				OriginBundle:  "example.mail",
+				CurrentName:   "Codex",
+				CurrentBundle: "com.openai.codex",
+			})
+			w, h := OverlayWindowSize(a.cfg.Overlay)
+			tt := overlayTester(a, w, h)
+			if !tt.HasText("Mail") || !tt.HasText("Codex") {
+				t.Fatalf("expected origin and current app names: %v", tt.Texts())
+			}
+			action := accessNamed(t, tt, i18n.T("overlay.insert_here"))
+			if action.W <= 0 || action.H <= 0 || action.X < 0 || action.X+action.W > float32(w)+1 {
+				t.Fatalf("insert action outside overlay: %+v", action)
+			}
+			a.ConfirmInsert()
+			if sh.yielded != 1 {
+				t.Fatalf("expected YieldOverlayFocus to be called once, got %d", sh.yielded)
+			}
+		})
+	}
+}

@@ -27,6 +27,7 @@ overlay:
     applying_style: "Applying style"
     inserting: "Inserting"
     transcribing: "Transcribing"
+    awaiting_destination: "App switched"
   preview_loading: "Loading the live preview"
   inserted: "Inserted"
   inserted_raw: "Inserted without enhancement"
@@ -34,6 +35,7 @@ overlay:
   undo: "Undo"
   dismiss: "Dismiss"
   copy_text: "Copy text"
+  insert_here: "Insert here"
   to_dictate: "to dictate"
   error:
     cloud_provider_not_set_up: "The cloud provider of this model is not set up."

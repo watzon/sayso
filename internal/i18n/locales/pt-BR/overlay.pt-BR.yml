@@ -27,6 +27,7 @@ overlay:
     applying_style: "Aplicando o estilo"
     inserting: "Inserindo"
     transcribing: "Transcrevendo"
+    awaiting_destination: "App alterado"
   preview_loading: "Carregando a prévia ao vivo"
   inserted: "Inserido"
   inserted_raw: "Inserido sem aprimoramento"
@@ -34,6 +35,7 @@ overlay:
   undo: "Desfazer"
   dismiss: "Dispensar"
   copy_text: "Copiar texto"
+  insert_here: "Inserir aqui"
   to_dictate: "para ditar"
   error:
     cloud_provider_not_set_up: "O provedor na nuvem deste modelo não está configurado."
