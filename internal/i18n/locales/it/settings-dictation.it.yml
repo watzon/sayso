@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Solo se nel frattempo non hai copiato qualcosa di nuovo."
     trailing_space: "Aggiungi uno spazio dopo il testo"
     trailing_space_detail: "La tua prossima dettatura inizia come una parola nuova. Un testo che termina con un a capo non riceve lo spazio."
+    warn_before_app_switch: "Avvisa prima di inserire in un'altra app"
+    warn_before_app_switch_detail: "Se cambi app mentre detti, il testo rimane in attesa finché non torni indietro o fai clic su Inserisci qui."
     type_in_apps: "Digita invece di incollare in queste app"
     type_in_apps_detail: "Per le app che bloccano l'incolla. Più lento con testi lunghi."
     remove_app: "Rimuovi %{name}"

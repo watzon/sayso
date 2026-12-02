@@ -29,6 +29,7 @@ type Stage int
 const (
 	StageTranscribing Stage = iota
 	StageEnhancing
+	StageAwaitingDestination
 	StageInserting
 )
 
@@ -71,15 +72,19 @@ const (
 
 // State is the state of the machine.
 type State struct {
-	Kind       StateKind
-	Session    SessionID
-	Trigger    Trigger // Recording
-	StartedMs  uint64  // Recording
-	Stage      Stage   // Processing
-	RecordedMs uint64  // Processing
-	Notice     Notice  // Showing
-	UntilMs    uint64  // Showing
-	Stays      bool    // Showing: no UntilMs
+	Kind          StateKind
+	Session       SessionID
+	Trigger       Trigger // Recording
+	StartedMs     uint64  // Recording
+	Stage         Stage   // Processing
+	RecordedMs    uint64  // Processing
+	OriginName    string  // Processing (AwaitingDestination)
+	OriginBundle  string  // Processing (AwaitingDestination)
+	CurrentName   string  // Processing (AwaitingDestination)
+	CurrentBundle string  // Processing (AwaitingDestination)
+	Notice        Notice  // Showing
+	UntilMs       uint64  // Showing
+	Stays         bool    // Showing: no UntilMs
 }
 
 // Phase is the name of the state: idle, recording, processing, inserting,
@@ -126,6 +131,10 @@ const (
 	EvEnhanceStarted
 	// EvReadyToInsert: the text to insert is known.
 	EvReadyToInsert
+	// EvConfirmInsert: the user confirmed insertion after an app switch.
+	EvConfirmInsert
+	// EvDestinationChanged: the frontmost app changed while awaiting confirmation.
+	EvDestinationChanged
 	EvInserted
 	EvInsertFailed
 	// EvTick expires notices and enforces the maximum duration.
@@ -134,14 +143,19 @@ const (
 
 // Event is an input of the machine.
 type Event struct {
-	Kind          EventKind
-	Session       SessionID
-	Message       string // CaptureFailed, TranscribeFailed
-	Text          string // Transcribed, ReadyToInsert, InsertFailed
-	StyleName     string // ReadyToInsert
-	EnhanceError  string // ReadyToInsert, "" for none
-	HasEnhanceErr bool   // ReadyToInsert
-	Reason        string // InsertFailed
+	Kind             EventKind
+	Session          SessionID
+	Message          string // CaptureFailed, TranscribeFailed
+	Text             string // Transcribed, ReadyToInsert, InsertFailed
+	StyleName        string // ReadyToInsert
+	EnhanceError     string // ReadyToInsert, "" for none
+	HasEnhanceErr    bool   // ReadyToInsert
+	AwaitDestination bool   // ReadyToInsert: hold insertion until confirmed
+	OriginName       string // ReadyToInsert (AwaitDestination)
+	OriginBundle     string // ReadyToInsert (AwaitDestination)
+	CurrentName      string // ReadyToInsert, DestinationChanged
+	CurrentBundle    string // ReadyToInsert, DestinationChanged
+	Reason           string // InsertFailed
 }
 
 // Sound is a cue.
@@ -196,11 +210,12 @@ func DefaultTiming() Timing {
 // Machine is the dictation state machine. Handle is pure: it takes an event
 // and the time and gives effects.
 type Machine struct {
-	State   State
-	Timing  Timing
-	next    SessionID
-	undo    *SessionID
-	pending *Notice
+	State    State
+	Timing   Timing
+	next     SessionID
+	undo     *SessionID
+	pending  *Notice
+	heldText string
 }
 
 // NewMachine is an idle machine.
@@ -268,13 +283,37 @@ func (m *Machine) Handle(e Event, nowMs uint64) []Effect {
 			m.State = State{Kind: StateShowing, Session: s.Session, Notice: Notice{Kind: NoticeNoSpeech}, UntilMs: nowMs + m.Timing.ErrorMs}
 			return append(fx, Effect{Kind: FxDiscard, Session: s.Session})
 		}
-		m.State = State{Kind: StateProcessing, Session: s.Session, Stage: StageInserting, RecordedMs: s.RecordedMs}
 		if e.HasEnhanceErr {
 			m.pending = &Notice{Kind: NoticeInsertedRaw, Reason: e.EnhanceError}
 		} else {
 			m.pending = &Notice{Kind: NoticeInserted, StyleName: e.StyleName}
 		}
+		if e.AwaitDestination {
+			m.heldText = e.Text
+			m.State = State{
+				Kind:          StateProcessing,
+				Session:       s.Session,
+				Stage:         StageAwaitingDestination,
+				RecordedMs:    s.RecordedMs,
+				OriginName:    e.OriginName,
+				OriginBundle:  e.OriginBundle,
+				CurrentName:   e.CurrentName,
+				CurrentBundle: e.CurrentBundle,
+			}
+			return fx
+		}
+		m.State = State{Kind: StateProcessing, Session: s.Session, Stage: StageInserting, RecordedMs: s.RecordedMs}
 		fx = append(fx, Effect{Kind: FxInsert, Session: s.Session, Text: e.Text})
+	case s.Kind == StateProcessing && s.Stage == StageAwaitingDestination && e.Kind == EvDestinationChanged && (e.Session == 0 || e.Session == s.Session):
+		m.State.CurrentName = e.CurrentName
+		m.State.CurrentBundle = e.CurrentBundle
+	case s.Kind == StateProcessing && s.Stage == StageAwaitingDestination && e.Kind == EvConfirmInsert && (e.Session == 0 || e.Session == s.Session):
+		text := m.heldText
+		m.heldText = ""
+		m.State = State{Kind: StateProcessing, Session: s.Session, Stage: StageInserting, RecordedMs: s.RecordedMs}
+		fx = append(fx, Effect{Kind: FxInsert, Session: s.Session, Text: text})
+	case s.Kind == StateProcessing && s.Stage == StageAwaitingDestination && e.Kind == EvDismiss:
+		m.cancel(s.Session, nowMs, &fx)
 	case s.Kind == StateProcessing && e.Kind == EvInserted && e.Session == s.Session:
 		notice := Notice{Kind: NoticeInserted}
 		if m.pending != nil {
@@ -316,6 +355,7 @@ func (m *Machine) start(t Trigger, nowMs uint64, fx *[]Effect) {
 		m.undo = nil
 	}
 	m.pending = nil
+	m.heldText = ""
 	session := m.next
 	m.next++
 	m.State = State{Kind: StateRecording, Session: session, Trigger: t, StartedMs: nowMs}
@@ -337,6 +377,7 @@ func (m *Machine) finish(session SessionID, startedMs, nowMs uint64, fx *[]Effec
 
 func (m *Machine) cancel(session SessionID, nowMs uint64, fx *[]Effect) {
 	m.pending = nil
+	m.heldText = ""
 	s := session
 	m.undo = &s
 	m.State = State{Kind: StateShowing, Session: session, Notice: Notice{Kind: NoticeCancelled}, UntilMs: nowMs + m.Timing.CancelledMs}

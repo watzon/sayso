@@ -36,6 +36,7 @@ restore_delay_ms = 450
 type_in_apps = []
 smart_spacing = false
 trailing_space = true
+warn_before_app_switch = false
 
 [overlay]
 style = "pill"

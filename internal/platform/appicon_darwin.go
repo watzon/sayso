@@ -23,11 +23,21 @@ func (macAppIcons) AppIconPNG(bundleID string, size int) []byte {
 	var out []byte
 	withPool(func() {
 		ws := class("NSWorkspace").Send(sel("sharedWorkspace"))
-		url := ws.Send(sel("URLForApplicationWithBundleIdentifier:"), nsString(bundleID))
-		if url == 0 {
-			return
+		var img objc.ID
+		if url := ws.Send(sel("URLForApplicationWithBundleIdentifier:"), nsString(bundleID)); url != 0 {
+			img = ws.Send(sel("iconForFile:"), url.Send(sel("path")))
 		}
-		img := ws.Send(sel("iconForFile:"), url.Send(sel("path")))
+		if img == 0 {
+			apps := ws.Send(sel("runningApplications"))
+			n := objc.Send[uint64](apps, sel("count"))
+			for i := range n {
+				app := apps.Send(sel("objectAtIndex:"), i)
+				if id := app.Send(sel("bundleIdentifier")); id != 0 && goStringFromCF(uintptr(id)) == bundleID {
+					img = app.Send(sel("icon"))
+					break
+				}
+			}
+		}
 		if img == 0 {
 			return
 		}
@@ -78,4 +88,35 @@ func (macAppIcons) AppName(bundleID string) string {
 		name = goStringFromCF(uintptr(fm.Send(sel("displayNameAtPath:"), url.Send(sel("path")))))
 	})
 	return strings.TrimSuffix(name, ".app")
+}
+
+// RunningAppBundles returns the bundle IDs of currently open regular GUI apps
+// so the UI can preload their icons in the background.
+func (macAppIcons) RunningAppBundles() []string {
+	if loadDarwin() != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	withPool(func() {
+		apps := class("NSWorkspace").Send(sel("sharedWorkspace")).Send(sel("runningApplications"))
+		n := objc.Send[uint64](apps, sel("count"))
+		for i := range n {
+			app := apps.Send(sel("objectAtIndex:"), i)
+			// NSApplicationActivationPolicyRegular == 0
+			if objc.Send[int64](app, sel("activationPolicy")) != 0 {
+				continue
+			}
+			id := app.Send(sel("bundleIdentifier"))
+			if id == 0 {
+				continue
+			}
+			bundle := goStringFromCF(uintptr(id))
+			if bundle != "" && !seen[bundle] {
+				seen[bundle] = true
+				out = append(out, bundle)
+			}
+		}
+	})
+	return out
 }

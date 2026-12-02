@@ -101,6 +101,7 @@ type Engine interface {
 // *dictation.Controller implements it.
 type Dictation interface {
 	Toggle()
+	ConfirmInsert()
 	Cancel()
 	PushToTalkDown()
 	PushToTalkUp()
@@ -515,12 +516,27 @@ func (a *App) PasteLast() {
 	go ins.Insert(text, platform.InsertOptions{RestoreClipboard: a.cfg.Insertion.RestoreClipboard, FallbackToType: true})
 }
 
+// ConfirmInsert yields overlay focus back to the target app and inserts held text.
+func (a *App) ConfirmInsert() {
+	if s, ok := a.d.Shell.(interface{ YieldOverlayFocus() }); ok {
+		s.YieldOverlayFocus()
+	}
+	if a.d.Dictation != nil {
+		a.d.Dictation.ConfirmInsert()
+	}
+}
+
 // StateChanged implements dictation.Observer.
 func (a *App) StateChanged(s dictation.State) {
 	a.post(func() {
 		if s.Kind == dictation.StateRecording && a.state.Kind != dictation.StateRecording {
 			a.wave.reset()
 			a.committed, a.tentative = "", ""
+			a.PreloadAppIcons()
+		}
+		if s.Kind == dictation.StateProcessing && s.Stage == dictation.StageAwaitingDestination {
+			a.appIcon(s.OriginBundle)
+			a.appIcon(s.CurrentBundle)
 		}
 		if a.state.Kind == dictation.StateProcessing && s.Kind != dictation.StateProcessing {
 			a.dataChanged() // a new history entry

@@ -100,6 +100,7 @@ func (d *Desktop) Start(showHub bool) {
 	mygo.Screen.OnDisplaysChanged(d.displaysChanged)
 	d.startFocus()
 	d.a.syncOverlay()
+	d.a.PreloadAppIcons()
 	if d.a.NeedsOnboarding() {
 		d.ShowWindow(WinOnboarding, true)
 	}
@@ -168,6 +169,14 @@ func (d *Desktop) ShowHub() {
 func (d *Desktop) SetOverlayInputRegion(r mu.Rect) {
 	d.region = r
 	d.applyInputRegion()
+}
+
+// YieldOverlayFocus hides the overlay window so the OS returns keyboard focus
+// to the target application before a confirmed paste runs.
+func (d *Desktop) YieldOverlayFocus() {
+	if ov := d.layer.overlay(); ov != nil && ov.IsVisible() {
+		ov.Hide()
+	}
 }
 
 func (d *Desktop) applyInputRegion() {

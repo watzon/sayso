@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "その間に新しく何かをコピーしていない場合のみ。"
     trailing_space: "テキストの後にスペースを追加"
     trailing_space_detail: "次の音声入力が新しい単語として始まります。改行で終わるテキストにはスペースを追加しません。"
+    warn_before_app_switch: "別のアプリに挿入する前に確認する"
+    warn_before_app_switch_detail: "音声入力中にアプリを切り替えた場合、元のアプリに戻るか「ここに挿入」をクリックするまでテキストを保留します。"
     type_in_apps: "これらのアプリではペーストではなく入力"
     type_in_apps_detail: "ペーストできないアプリ用です。長いテキストでは時間がかかります。"
     remove_app: "%{name} を削除"

@@ -807,3 +807,107 @@ func TestStopAndCancelShowBeforeTheMicrophoneCloses(t *testing.T) {
 		})
 	}
 }
+
+type switchableContext struct {
+	mu  sync.Mutex
+	app platform.ActiveApp
+}
+
+func (s *switchableContext) set(app platform.ActiveApp) {
+	s.mu.Lock()
+	s.app = app
+	s.mu.Unlock()
+}
+
+func (s *switchableContext) ActiveApp() (platform.ActiveApp, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.app, nil
+}
+
+func TestWarnBeforeAppSwitchHoldsUntilConfirmed(t *testing.T) {
+	r := newRig(t, func(cfg *config.Config) {
+		cfg.Insertion.WarnBeforeAppSwitch = true
+	})
+	ctx := &switchableContext{app: platform.ActiveApp{Name: "Mail", BundleID: "com.apple.mail"}}
+	r.c.d.Platform.Context = ctx
+
+	r.c.Toggle()
+	r.obs.waitFor(t, "recording")
+	r.audio.speak(16000)
+
+	// Switch to another app before stopping.
+	ctx.set(platform.ActiveApp{Name: "Notes", BundleID: "com.apple.Notes"})
+	r.c.Toggle()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		st := r.c.State()
+		if st.Kind == StateProcessing && st.Stage == StageAwaitingDestination {
+			if st.OriginName != "Mail" || st.CurrentName != "Notes" {
+				t.Fatalf("unexpected apps: %+v", st)
+			}
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := r.c.State(); st.Kind != StateProcessing || st.Stage != StageAwaitingDestination {
+		t.Fatalf("expected StageAwaitingDestination, got %+v", st)
+	}
+	if len(r.ins.texts) != 0 {
+		t.Fatalf("inserted before confirmation: %v", r.ins.texts)
+	}
+
+	// Switching to a third app updates CurrentName live.
+	ctx.set(platform.ActiveApp{Name: "Slack", BundleID: "com.tinyspeck.slackmacgap"})
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if r.c.State().CurrentName == "Slack" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r.c.State().CurrentName != "Slack" {
+		t.Fatalf("expected CurrentName Slack, got %q", r.c.State().CurrentName)
+	}
+
+	r.c.ConfirmInsert()
+	r.obs.waitFor(t, "done")
+	if len(r.ins.texts) != 1 {
+		t.Fatalf("expected 1 insertion after confirm, got %d", len(r.ins.texts))
+	}
+}
+
+func TestWarnBeforeAppSwitchAutoInsertsOnReturnToOrigin(t *testing.T) {
+	r := newRig(t, func(cfg *config.Config) {
+		cfg.Insertion.WarnBeforeAppSwitch = true
+	})
+	origin := platform.ActiveApp{Name: "Mail", BundleID: "com.apple.mail"}
+	ctx := &switchableContext{app: origin}
+	r.c.d.Platform.Context = ctx
+
+	r.c.Toggle()
+	r.obs.waitFor(t, "recording")
+	r.audio.speak(16000)
+
+	ctx.set(platform.ActiveApp{Name: "Notes", BundleID: "com.apple.Notes"})
+	r.c.Toggle()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := r.c.State(); st.Kind == StateProcessing && st.Stage == StageAwaitingDestination {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := r.c.State(); st.Stage != StageAwaitingDestination {
+		t.Fatalf("expected StageAwaitingDestination, got %+v", st)
+	}
+
+	// Returning to the origin app auto-inserts.
+	ctx.set(origin)
+	r.obs.waitFor(t, "done")
+	if len(r.ins.texts) != 1 {
+		t.Fatalf("expected 1 insertion after returning to origin, got %d", len(r.ins.texts))
+	}
+}

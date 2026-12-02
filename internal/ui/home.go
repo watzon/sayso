@@ -157,6 +157,8 @@ func (a *App) stageLabel() string {
 	switch a.state.Stage {
 	case dictation.StageEnhancing:
 		return i18n.T("overlay.stage.applying_style")
+	case dictation.StageAwaitingDestination:
+		return i18n.T("overlay.stage.awaiting_destination")
 	case dictation.StageInserting:
 		return i18n.T("overlay.stage.inserting")
 	}
