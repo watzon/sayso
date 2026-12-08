@@ -20,5 +20,6 @@ func New() (*Services, error) {
 		Dock:        macDock{},
 		AppIcons:    macAppIcons{},
 		Focus:       newMacFocus(),
+		Caret:       newMacCaret(),
 	}, nil
 }

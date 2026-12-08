@@ -2,7 +2,6 @@ package platform
 
 import (
 	"os"
-	"time"
 	"unsafe"
 )
 
@@ -10,18 +9,26 @@ type textRange struct{ Start, Length int64 }
 
 const (
 	kAXValueCFRangeType = 4
-	beforeCursorWindow  = 32
+	// caretWindow is how many UTF-16 units before the caret are read.
+	caretWindow = 32
 )
 
-// readTextBeforeCursor reads a short slice immediately before the caret in the
-// frontmost app's focused text field. It skips secure text fields and never
-// reads AXValue.
-func readTextBeforeCursor() (string, bool) {
-	if bindFocus() != nil {
+// macCaret reads the text before the caret through Accessibility.
+type macCaret struct{ self int32 }
+
+func newMacCaret() *macCaret { return &macCaret{self: int32(os.Getpid())} }
+
+// TextBeforeCursor reads a short slice just before the caret of the focused
+// element of the app in front, with AXStringForRange: it never reads
+// AXValue, and it skips secure text fields and secure input. It asks once
+// and does not wait: an app that does not expose its focused element (a
+// terminal, an Electron app without its accessibility tree) gives ok false.
+func (m *macCaret) TextBeforeCursor() (string, bool) {
+	if loadDarwin() != nil || bindFocus() != nil || !axIsProcessTrusted() || isSecureEventInputEnabled() {
 		return "", false
 	}
 	pid := frontmostPID()
-	if pid <= 0 || pid == int32(os.Getpid()) {
+	if pid <= 0 || pid == m.self {
 		return "", false
 	}
 	app := axUIElementCreateApplication(pid)
@@ -31,11 +38,12 @@ func readTextBeforeCursor() (string, bool) {
 	defer cfRelease(app)
 	axUIElementSetMessagingTimeout(app, axTimeoutSeconds)
 
-	el := focusedTextElement(app)
+	el := axCopyAttribute(app, "AXFocusedUIElement")
 	if el == 0 {
 		return "", false
 	}
 	defer cfRelease(el)
+	axUIElementSetMessagingTimeout(el, axTimeoutSeconds)
 
 	if sub := axCopyAttribute(el, "AXSubrole"); sub != 0 {
 		defer cfRelease(sub)
@@ -50,10 +58,7 @@ func readTextBeforeCursor() (string, bool) {
 	if sel.Start == 0 {
 		return "", true
 	}
-	r := textRange{
-		Start:  max(0, sel.Start-beforeCursorWindow),
-		Length: min(sel.Start, beforeCursorWindow),
-	}
+	r := textRange{Start: max(0, sel.Start-caretWindow), Length: min(sel.Start, caretWindow)}
 	value := axValueCreate(kAXValueCFRangeType, unsafe.Pointer(&r))
 	if value == 0 {
 		return "", false
@@ -62,7 +67,7 @@ func readTextBeforeCursor() (string, bool) {
 	attr := cfString("AXStringForRange")
 	defer cfRelease(attr)
 	var out uintptr
-	if axCopyParameterized(el, attr, value, &out) != 0 || out == 0 {
+	if axCopyParameterized(el, attr, value, &out) != kAXErrorSuccess || out == 0 {
 		return "", false
 	}
 	defer cfRelease(out)
@@ -70,20 +75,4 @@ func readTextBeforeCursor() (string, bool) {
 		return "", false
 	}
 	return goStringFromCF(out), true
-}
-
-func focusedTextElement(app uintptr) uintptr {
-	if el := axCopyAttribute(app, "AXFocusedUIElement"); el != 0 {
-		return el
-	}
-	attr := cfString("AXManualAccessibility")
-	defer cfRelease(attr)
-	axSetAttribute(app, attr, kCFBooleanTrue)
-	for range 4 {
-		time.Sleep(25 * time.Millisecond)
-		if el := axCopyAttribute(app, "AXFocusedUIElement"); el != 0 {
-			return el
-		}
-	}
-	return 0
 }

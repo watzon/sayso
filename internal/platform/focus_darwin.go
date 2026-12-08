@@ -31,7 +31,6 @@ import (
 
 var (
 	axValueCreate             func(uint32, unsafe.Pointer) uintptr
-	axSetAttribute            func(uintptr, uintptr, uintptr) int32
 	axCopyParameterized       func(uintptr, uintptr, uintptr, *uintptr) int32
 	cfArrayGetCount           func(a uintptr) int64
 	cfArrayGetValueAtIndex    func(a uintptr, i int64) uintptr
@@ -112,7 +111,6 @@ func bindFocus() error {
 		purego.RegisterLibFunc(&cgRectFromDictionary, cg, "CGRectMakeWithDictionaryRepresentation")
 		as := openLib(pathApplicationServices)
 		purego.RegisterLibFunc(&axValueCreate, as, "AXValueCreate")
-		purego.RegisterLibFunc(&axSetAttribute, as, "AXUIElementSetAttributeValue")
 		purego.RegisterLibFunc(&axCopyParameterized, as, "AXUIElementCopyParameterizedAttributeValue")
 		purego.RegisterLibFunc(&axValueGetValue, as, "AXValueGetValue")
 		purego.RegisterLibFunc(&axValueGetTypeID, as, "AXValueGetTypeID")

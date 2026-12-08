@@ -366,6 +366,9 @@ func (a *App) dictationSection(c *mu.Context, p theme.Colors) {
 	a.group(c, p, i18n.T("settings.dictation.inserting"), func() {
 		a.toggleRow(c, p, "dictation.restore_clipboard", i18n.T("settings.dictation.restore_clipboard"), i18n.T("settings.dictation.restore_clipboard_detail"), &a.cfg.Insertion.RestoreClipboard, a.saveConfig)
 		a.toggleRow(c, p, "dictation.trailing_space", i18n.T("settings.dictation.trailing_space"), i18n.T("settings.dictation.trailing_space_detail"), &a.cfg.Insertion.TrailingSpace, a.saveConfig)
+		if runtime.GOOS == "darwin" {
+			a.toggleRow(c, p, "dictation.lowercase_mid_sentence", i18n.T("settings.dictation.lowercase_mid_sentence"), i18n.T("settings.dictation.lowercase_mid_sentence_detail"), &a.cfg.Insertion.LowercaseMidSentence, a.saveConfig)
+		}
 		a.row(c, p, tr("settings.dictation.min_duration", "Minimum length"), "", func() {
 			a.uintSelect(c, "dictation.min_duration", tr("settings.dictation.min_duration", "Minimum length"), &a.cfg.Dictation.MinDurationMs,
 				[]uint64{0, 200, 300, 500, 1000}, func(v uint64) string { return fmt.Sprintf("%d ms", v) })

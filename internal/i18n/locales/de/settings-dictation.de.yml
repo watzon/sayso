@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Nur, wenn du in der Zwischenzeit nichts Neues kopiert hast."
     trailing_space: "Leerzeichen nach dem Text einfügen"
     trailing_space_detail: "Dein nächstes Diktat beginnt als neues Wort. Text, der mit einem Zeilenumbruch endet, bekommt kein Leerzeichen."
+    lowercase_mid_sentence: "Kleinschreibung mitten im Satz"
+    lowercase_mid_sentence_detail: "Steht der Cursor mitten in einem Satz, beginnt dein Diktat mit einem Kleinbuchstaben. Namen, Abkürzungen und Wörter aus dem Wörterbuch behalten ihre Großbuchstaben. Für Deutsch aus."
     type_in_apps: "In diesen Apps tippen statt einfügen"
     type_in_apps_detail: "Für Apps, die das Einfügen blockieren. Bei langem Text langsamer."
     remove_app: "%{name} entfernen"
