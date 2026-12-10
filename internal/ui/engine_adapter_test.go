@@ -212,3 +212,32 @@ func TestADownloadedModelLetsDictationStartAfterEngineStart(t *testing.T) {
 		}
 	}
 }
+
+func TestFindEngineUsesEnvPath(t *testing.T) {
+	dir := t.TempDir()
+	envBin := filepath.Join(dir, "env-engine")
+	cfgBin := filepath.Join(dir, "cfg-engine")
+	if err := os.WriteFile(envBin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgBin, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SAYSO_ENGINE_PATH", envBin)
+
+	got, err := FindEngine("")
+	if err != nil {
+		t.Fatalf("FindEngine(\"\") returned error: %v", err)
+	}
+	if got != envBin {
+		t.Fatalf("FindEngine(\"\") = %q, want %q", got, envBin)
+	}
+
+	got, err = FindEngine(cfgBin)
+	if err != nil {
+		t.Fatalf("FindEngine(cfgBin) returned error: %v", err)
+	}
+	if got != cfgBin {
+		t.Fatalf("FindEngine(cfgBin) = %q, want %q", got, cfgBin)
+	}
+}
