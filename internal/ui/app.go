@@ -219,6 +219,10 @@ type App struct {
 	snap snapshot
 	// detectAI finds the AI tools of onboarding; nil looks on this computer.
 	detectAI func(enhance.LanguageModel) detected
+	// detectClaude finds the Claude CLI for Settings › Providers; nil looks
+	// on this computer.
+	detectClaude func() string
+	claude       claudeProbe
 	// onConfig hears each published config (on the main goroutine).
 	onConfig func(*config.Config)
 }
@@ -375,6 +379,7 @@ func (a *App) OpenSettings(s Section) {
 	a.inSettings, a.section, a.page = true, s, PageSettings
 	if s == SecProviders {
 		a.refreshSecrets()
+		a.findClaude(false)
 	}
 	a.invalidate()
 }
