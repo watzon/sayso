@@ -442,19 +442,15 @@ func (a *App) permissionsDownload(c *mu.Context, p theme.Colors) {
 
 // ---- Step 5: Hotkeys ----
 
-// The recorder slots of the step.
-const (
-	slotToggle = "toggle"
-	slotPTT    = "push_to_talk"
-)
-
 type hotkeyRecorder struct {
 	// slot is the hotkey that listens for keys, or "".
 	slot string
 	// note says why the last key was not saved.
 	note string
-	// paused is true while the global hotkeys are off for the recording.
-	paused bool
+	cap  keyCapture
+	// needsFocus and hadFocus drive the invisible capture element.
+	needsFocus bool
+	hadFocus   bool
 	// conflicts are the other programs found per hotkey (recorder.rs).
 	conflicts conflictCache
 }
@@ -587,17 +583,17 @@ func conflictText(x platform.HotkeyConflict) string {
 	return i18n.TOS("settings.recorder.conflict_system", map[string]any{"keys": keys, "name": shortcutName(x.Name)})
 }
 
-// startRecording listens for the next chord pressed in this window. The
-// global hotkeys pause meanwhile, so the old key does not start a dictation.
+// startRecording listens for the next key or modifier gesture in this window.
+// Global hotkeys pause meanwhile, so the old key does not start a dictation.
 func (a *App) startRecording(slot string) {
 	k := &a.onb.keys
 	k.slot, k.note = slot, ""
-	if a.d.Platform != nil && a.d.Platform.Hotkeys != nil && !k.paused {
-		k.paused = true
-		if err := a.d.Platform.Hotkeys.Configure(platform.HotkeyConfig{StyleHotkeys: map[string]string{}}); err != nil {
-			log.Printf("hotkeys: %v", err)
-		}
+	k.cap.reset()
+	k.needsFocus, k.hadFocus = true, false
+	if a.set.recording != "" {
+		a.cancelSettingsRecording()
 	}
+	a.pauseHotkeys()
 	a.invalidate()
 }
 
@@ -605,32 +601,31 @@ func (a *App) startRecording(slot string) {
 func (a *App) cancelRecording() {
 	k := &a.onb.keys
 	k.slot = ""
-	if k.paused {
-		k.paused = false
-		a.applyHotkeys()
-	}
+	k.cap.reset()
+	k.needsFocus, k.hadFocus = false, false
+	a.resumeHotkeys()
 }
 
-// recordKeys reads the chord pressed while a slot listens.
-func (a *App) recordKeys(c *mu.Context) {
-	h, done := captureChord(c)
-	if !done {
-		return
-	}
+// finishOnboardingRecording handles a captured hotkey or Escape cancel.
+func (a *App) finishOnboardingRecording(h *config.Hotkey) {
 	slot := a.onb.keys.slot
-	a.cancelRecording()
+	a.onb.keys.slot = ""
+	a.onb.keys.cap.reset()
+	a.onb.keys.needsFocus, a.onb.keys.hadFocus = false, false
 	if h == nil {
+		a.resumeHotkeys()
 		a.invalidate()
 		return
 	}
 	a.setRecorded(slot, h)
+	a.resumeHotkeys()
 }
 
-// setRecorded saves a recorded key into slot, unless another Sayso action
-// uses it.
+// setRecorded saves a recorded key into slot, unless the action cannot use it
+// or another Sayso action uses it.
 func (a *App) setRecorded(slot string, h *config.Hotkey) {
-	if other := hotkeyClash(&a.cfg, slot, *h); other != "" {
-		a.onb.keys.note = i18n.T("settings.recorder.used_by", "keys", keysText(h.Keycaps()), "action", other)
+	if msg := a.validateRecordedHotkey(slot, *h); msg != "" {
+		a.onb.keys.note = msg
 		a.invalidate()
 		return
 	}
@@ -656,9 +651,9 @@ func hotkeyClash(cfg *config.Config, slot string, h config.Hotkey) string {
 	}{
 		{slotToggle, i18n.T("settings.recorder.action_toggle"), hk.Toggle},
 		{slotPTT, i18n.T("settings.recorder.action_push_to_talk"), hk.PushToTalk},
-		{"paste_last", i18n.T("settings.recorder.action_paste_last"), hk.PasteLast},
-		{"cycle_style", i18n.T("settings.recorder.action_cycle_style"), hk.CycleStyle},
-		{"incognito", i18n.T("settings.recorder.action_incognito"), hk.Incognito},
+		{slotPasteLast, i18n.T("settings.recorder.action_paste_last"), hk.PasteLast},
+		{slotCycleStyle, i18n.T("settings.recorder.action_cycle_style"), hk.CycleStyle},
+		{slotIncognito, i18n.T("settings.recorder.action_incognito"), hk.Incognito},
 	}
 	for _, s := range slots {
 		if s.slot == slot || s.key == nil {
@@ -673,6 +668,9 @@ func hotkeyClash(cfg *config.Config, slot string, h config.Hotkey) string {
 		}
 	}
 	for _, sh := range cfg.StyleHotkeys.All() {
+		if sh.Style != "" && slot == styleSlot(sh.Style) {
+			continue
+		}
 		if sh.Hotkey == h || (slot == slotToggle && sh.Hotkey.Overlaps(h)) {
 			return i18n.T("settings.recorder.action_style", "style", sh.Style)
 		}
@@ -865,6 +863,7 @@ func (a *App) onbHotkeys(c *mu.Context, p theme.Colors) {
 		}
 		if k.slot != "" {
 			banner(c, p, bannerInfo, i18n.T("onboarding.hotkeys.window_only"))
+			a.mountKeyCapture(c, "onboarding.hotkeys.capture", &k.cap, &k.needsFocus, &k.hadFocus, a.finishOnboardingRecording)
 		}
 	})
 }

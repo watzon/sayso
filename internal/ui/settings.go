@@ -30,6 +30,10 @@ type settingsState struct {
 	enginePath   string
 	engineEdited bool   // the engine path changed since launch
 	recording    string // the key of the recorder that listens
+	recNote      string
+	recCap       keyCapture
+	recFocus     bool
+	recHadFocus  bool
 	confirmClear bool
 	// confirmAudio asks once more before Delete audio deletes.
 	confirmAudio bool
@@ -333,10 +337,10 @@ func (a *App) dictationSection(c *mu.Context, p theme.Colors) {
 	})
 	a.group(c, p, i18n.T("settings.dictation.hotkeys"), func() {
 		a.row(c, p, i18n.T("settings.dictation.toggle"), i18n.T("settings.dictation.toggle_detail"), func() {
-			a.recorder(c, p, "dictation.hotkey.toggle", i18n.T("settings.dictation.toggle"), h.Toggle, setHK(&h.Toggle))
+			a.recorder(c, p, "dictation.hotkey.toggle", slotToggle, i18n.T("settings.dictation.toggle"), h.Toggle, setHK(&h.Toggle), &a.set.recNote)
 		})
 		a.row(c, p, i18n.T("settings.dictation.push_to_talk"), i18n.T("settings.dictation.push_to_talk_detail"), func() {
-			a.recorder(c, p, "dictation.hotkey.push_to_talk", i18n.T("settings.dictation.push_to_talk"), h.PushToTalk, setHK(&h.PushToTalk))
+			a.recorder(c, p, "dictation.hotkey.push_to_talk", slotPTT, i18n.T("settings.dictation.push_to_talk"), h.PushToTalk, setHK(&h.PushToTalk), &a.set.recNote)
 		})
 		a.row(c, p, i18n.T("settings.dictation.cancel"), i18n.T("settings.dictation.cancel_detail"), func() {
 			modes := []config.CancelMode{config.CancelDoubleEscape, config.CancelSingleEscape}
@@ -354,14 +358,17 @@ func (a *App) dictationSection(c *mu.Context, p theme.Colors) {
 		a.toggleRow(c, p, "dictation.take_escape", i18n.T("settings.dictation.take_escape"), i18n.T("settings.dictation.take_escape_detail"), &h.TakeEscape, a.hotkeysChanged)
 		a.toggleRow(c, p, "dictation.enter_sends", i18n.T("settings.dictation.enter_sends"), i18n.T("settings.dictation.enter_sends_detail"), &h.EnterSends, a.hotkeysChanged)
 		a.row(c, p, i18n.T("settings.dictation.paste_last"), i18n.T("settings.dictation.paste_last_detail"), func() {
-			a.recorder(c, p, "dictation.hotkey.paste_last", i18n.T("settings.dictation.paste_last"), h.PasteLast, setHK(&h.PasteLast))
+			a.recorder(c, p, "dictation.hotkey.paste_last", slotPasteLast, i18n.T("settings.dictation.paste_last"), h.PasteLast, setHK(&h.PasteLast), &a.set.recNote)
 		})
 		a.row(c, p, i18n.T("settings.dictation.next_style"), i18n.T("settings.dictation.next_style_detail"), func() {
-			a.recorder(c, p, "dictation.hotkey.cycle_style", i18n.T("settings.dictation.next_style"), h.CycleStyle, setHK(&h.CycleStyle))
+			a.recorder(c, p, "dictation.hotkey.cycle_style", slotCycleStyle, i18n.T("settings.dictation.next_style"), h.CycleStyle, setHK(&h.CycleStyle), &a.set.recNote)
 		})
 		a.row(c, p, i18n.T("settings.dictation.incognito"), i18n.T("settings.dictation.incognito_detail"), func() {
-			a.recorder(c, p, "dictation.hotkey.incognito", i18n.T("settings.dictation.incognito"), h.Incognito, setHK(&h.Incognito))
+			a.recorder(c, p, "dictation.hotkey.incognito", slotIncognito, i18n.T("settings.dictation.incognito"), h.Incognito, setHK(&h.Incognito), &a.set.recNote)
 		})
+		if a.set.recNote != "" {
+			banner(c, p, bannerWarning, a.set.recNote)
+		}
 	})
 	a.group(c, p, i18n.T("settings.dictation.inserting"), func() {
 		a.toggleRow(c, p, "dictation.restore_clipboard", i18n.T("settings.dictation.restore_clipboard"), i18n.T("settings.dictation.restore_clipboard_detail"), &a.cfg.Insertion.RestoreClipboard, a.saveConfig)

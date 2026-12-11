@@ -44,14 +44,19 @@ type stylesState struct {
 	draft    styleDraft
 	baseOpen bool
 	base     string
-	err      string
-	names    map[string]string // bundle id → app name, for the rows
+	err        string
+	hotkeyNote string
+	names      map[string]string // bundle id → app name, for the rows
 	// customInk shows the #hex field of the editor's ink.
 	customInk bool
 }
 
-func (s *stylesState) close() { s.editing, s.baseOpen, s.err = false, false, "" }
+func (s *stylesState) close() { s.editing, s.baseOpen, s.err, s.hotkeyNote = false, false, "", "" }
 
+func (a *App) closeStyleDrawer() {
+	a.cancelSettingsRecording()
+	a.sty.close()
+}
 // Ink presets the editor offers, as #RRGGBB.
 var inkPresets = []theme.InkPreset{theme.Sumi, theme.Indigo, theme.IronGall, theme.Sepia, theme.Verdigris, theme.Oxblood}
 
@@ -339,7 +344,8 @@ func (a *App) editStyle(e *enhance.StyleEntry) {
 			d.hotkey = &hk
 		}
 	}
-	a.sty.draft, a.sty.editing, a.sty.baseOpen, a.sty.err = d, true, false, ""
+	a.cancelSettingsRecording()
+	a.sty.draft, a.sty.editing, a.sty.baseOpen, a.sty.err, a.sty.hotkeyNote = d, true, false, "", ""
 	a.invalidate()
 }
 
@@ -420,7 +426,7 @@ func (a *App) drawer(c *mu.Context, p theme.Colors, body, footer func()) {
 	scrim := mu.ButtonBase(c.Key("drawer.scrim")).Label(i18n.T("styles.a11y.close")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 		ZIndex(4).Background(p.Ground.Alpha(0.45)).Focusable()
 	if clicked(c, scrim) {
-		a.sty.close()
+		a.closeStyleDrawer()
 	}
 	// 12 px inside the sheet, which sits 10 px inside the window (styles.rs),
 	// on the side of the sheet away from the sidebar.
@@ -445,7 +451,7 @@ func (a *App) styleEditor(c *mu.Context, p theme.Colors) {
 		mu.Row(c).AlignItems(mu.Start).Children(func() {
 			heading(c, p, title, 28).Grow(1).Role(mu.RoleHeading)
 			if a.iconBtnSized(c, p, "styles.editor.close", "close", i18n.T("styles.a11y.close"), 30, 16) {
-				a.sty.close()
+				a.closeStyleDrawer()
 			}
 		})
 		switch d.origin {
@@ -494,9 +500,12 @@ func (a *App) styleEditor(c *mu.Context, p theme.Colors) {
 		})
 	})
 	a.labelled(c, p, i18n.T("styles.editor.shortcut"), func() {
-		a.recorder(c, p, "styles.editor.hotkey", i18n.T("styles.editor.shortcut"), d.hotkey, func(h *config.Hotkey) {
+		a.recorder(c, p, "styles.editor.hotkey", styleSlot(d.id), i18n.T("styles.editor.shortcut"), d.hotkey, func(h *config.Hotkey) {
 			d.hotkey, d.hotkeyDirt = h, true
-		})
+		}, &a.sty.hotkeyNote)
+		if a.sty.hotkeyNote != "" {
+			banner(c, p, bannerWarning, a.sty.hotkeyNote)
+		}
 		uiText(c, i18n.T("styles.editor.shortcut_hint", "style", d.name), 12, 400, p.Graphite)
 	})
 	a.cleanupControls(c, p, d)
@@ -519,11 +528,11 @@ func (a *App) styleEditorActions(c *mu.Context, p theme.Colors) {
 			if err := a.SaveDraft(); err != nil {
 				a.sty.err = err.Error()
 			} else {
-				a.sty.close()
+				a.closeStyleDrawer()
 			}
 		}
 		if a.btn(c, p, "styles.editor.cancel", i18n.T("styles.cancel"), btnGhost) {
-			a.sty.close()
+			a.closeStyleDrawer()
 		}
 		mu.Spacer(c)
 		if d.origin == enhance.OriginOverridden && a.btn(c, p, "styles.editor.reset", i18n.T("styles.editor.reset_built_in"), btnGhost) {
@@ -546,7 +555,7 @@ func (a *App) resetStyle(id string) {
 		}
 	}
 	a.reloadStyles()
-	a.sty.close()
+	a.closeStyleDrawer()
 	a.invalidate()
 }
 
@@ -736,7 +745,7 @@ func (a *App) baseEditor(c *mu.Context, p theme.Colors) {
 	mu.Row(c).AlignItems(mu.Start).Children(func() {
 		heading(c, p, i18n.T("styles.base.title"), 28).Grow(1).Role(mu.RoleHeading)
 		if a.iconBtnSized(c, p, "styles.base.close", "close", i18n.T("styles.a11y.close"), 30, 16) {
-			a.sty.close()
+			a.closeStyleDrawer()
 		}
 	})
 	note := i18n.T("styles.base.default_note")
@@ -763,10 +772,10 @@ func (a *App) baseEditorActions(c *mu.Context, p theme.Colors) {
 				}
 			}
 			a.reloadStyles()
-			a.sty.close()
+			a.closeStyleDrawer()
 		}
 		if a.btn(c, p, "styles.base.cancel", i18n.T("styles.cancel"), btnGhost) {
-			a.sty.close()
+			a.closeStyleDrawer()
 		}
 		mu.Spacer(c)
 		if a.styles.UserBasePrompt != nil && a.btn(c, p, "styles.base.reset", i18n.T("styles.base.reset"), btnGhost) {
@@ -774,7 +783,7 @@ func (a *App) baseEditorActions(c *mu.Context, p theme.Colors) {
 				enhance.ResetBasePrompt(dir)
 			}
 			a.reloadStyles()
-			a.sty.close()
+			a.closeStyleDrawer()
 		}
 	}
 }

@@ -85,6 +85,7 @@ func (d *Desktop) Start(showHub bool) {
 		TrafficLightPosition: &mygo.Point{X: 18, Y: 18},
 	})
 	d.hub.OnClose(func(e *mygo.CloseEvent) {
+		d.a.cancelSettingsRecording()
 		if !d.quitting { // closing the hub keeps the tray item
 			e.PreventDefault()
 			d.hub.Hide()
