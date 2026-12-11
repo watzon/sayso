@@ -299,7 +299,6 @@ func (a *App) onboardingStep(c *mu.Context, p theme.Colors) {
 
 func (a *App) onboardingShortcuts(c *mu.Context) {
 	if a.onb.keys.slot != "" {
-		a.recordKeys(c)
 		return
 	}
 	if c.Shortcut(0, mu.KeyEscape) {

@@ -212,10 +212,10 @@ type App struct {
 	pick  pickerState
 	onb   onboardingState
 	news  whatsNewState
-	upd   updateState
-	asks  []*approvalAsk
-	flash string // a one-line notice under the page title
-
+	upd           updateState
+	asks          []*approvalAsk
+	hotkeysPaused bool
+	flash         string // a one-line notice under the page title
 	snap snapshot
 	// detectAI finds the AI tools of onboarding; nil looks on this computer.
 	detectAI func(enhance.LanguageModel) detected
@@ -367,12 +367,18 @@ func (a *App) SetPage(p Page) {
 		a.OpenSettings(a.section)
 		return
 	}
+	a.cancelSettingsRecording()
+	a.set.recNote = ""
 	a.page, a.inSettings = p, false
 	a.invalidate()
 }
 
 // OpenSettings shows Settings at a section.
 func (a *App) OpenSettings(s Section) {
+	if !a.inSettings || a.section != s {
+		a.cancelSettingsRecording()
+		a.set.recNote = ""
+	}
 	if !a.inSettings {
 		a.settingsFrom = a.page
 	}
@@ -386,6 +392,8 @@ func (a *App) OpenSettings(s Section) {
 
 // CloseSettings goes back to the page before Settings.
 func (a *App) CloseSettings() {
+	a.cancelSettingsRecording()
+	a.set.recNote = ""
 	a.inSettings = false
 	a.page = a.settingsFrom
 	if a.page == PageSettings {
@@ -621,8 +629,13 @@ func (a *App) platformPermissions() platform.Permissions {
 	return a.d.Platform.Permissions
 }
 
-// applyHotkeys gives the hotkey manager the hotkeys of the config.
+// applyHotkeys gives the hotkey manager the hotkeys of the config. While a
+// hotkey recorder is listening, live bindings stay paused until it ends.
 func (a *App) applyHotkeys() {
+	if a.set.recording != "" || a.onb.keys.slot != "" {
+		return
+	}
+	a.hotkeysPaused = false
 	if a.d.Platform == nil || a.d.Platform.Hotkeys == nil {
 		return
 	}
