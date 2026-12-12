@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "その間に新しく何かをコピーしていない場合のみ。"
     trailing_space: "テキストの後にスペースを追加"
     trailing_space_detail: "次の音声入力が新しい単語として始まります。改行で終わるテキストにはスペースを追加しません。"
+    lowercase_mid_sentence: "文の途中では小文字で始める"
+    lowercase_mid_sentence_detail: "カーソルが文の途中にあるとき、音声入力の最初の文字を小文字にします。名前、略語、辞書の単語は大文字のままです。ドイツ語では無効です。"
     type_in_apps: "これらのアプリではペーストではなく入力"
     type_in_apps_detail: "ペーストできないアプリ用です。長いテキストでは時間がかかります。"
     remove_app: "%{name} を削除"

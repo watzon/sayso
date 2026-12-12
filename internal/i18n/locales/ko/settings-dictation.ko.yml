@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "그 사이에 새로 복사하지 않았을 때만 복원해요."
     trailing_space: "텍스트 뒤에 공백 추가"
     trailing_space_detail: "다음 받아쓰기가 새 단어로 시작해요. 줄 바꿈으로 끝나는 텍스트에는 공백을 넣지 않아요."
+    lowercase_mid_sentence: "문장 중간에서는 소문자로 시작"
+    lowercase_mid_sentence_detail: "커서가 문장 중간에 있으면 받아쓰기의 첫 글자를 소문자로 바꿔요. 이름, 약어, 사전 단어는 대문자를 유지해요. 독일어에서는 꺼져 있어요."
     type_in_apps: "이 앱에서는 붙여넣기 대신 입력"
     type_in_apps_detail: "붙여넣기를 막는 앱용이에요. 긴 텍스트는 더 느려요."
     remove_app: "%{name} 삭제"

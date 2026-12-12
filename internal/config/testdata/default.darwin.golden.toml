@@ -30,6 +30,7 @@ restore_delay_ms = 450
 type_in_apps = []
 smart_spacing = false
 trailing_space = true
+lowercase_mid_sentence = true
 
 [overlay]
 style = "pill"

@@ -62,6 +62,23 @@ func (i *fakeInserter) Insert(text string, _ platform.InsertOptions) platform.In
 	i.texts = append(i.texts, text)
 	return platform.InsertResult{Method: "pasted", ClipboardRestored: true, Backend: "fake"}
 }
+
+// fakeCaret knows the text before the caret once set.
+type fakeCaret struct {
+	mu     sync.Mutex
+	before *string
+}
+
+func (c *fakeCaret) set(before string) { c.mu.Lock(); c.before = &before; c.mu.Unlock() }
+func (c *fakeCaret) TextBeforeCursor() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.before == nil {
+		return "", false
+	}
+	return *c.before, true
+}
+
 func (i *fakeInserter) ReadClipboard() (string, error) { return "", nil }
 func (i *fakeInserter) WriteClipboard(string) error    { return nil }
 
@@ -262,6 +279,7 @@ type rig struct {
 	c       *Controller
 	audio   *fakeAudio
 	ins     *fakeInserter
+	caret   *fakeCaret
 	sounds  *fakeSounds
 	media   *fakeMedia
 	hot     *fakeHotkeys
@@ -292,12 +310,12 @@ func newRig(t *testing.T, edit func(*config.Config)) *rig {
 	if edit != nil {
 		edit(&cfg)
 	}
-	r := &rig{audio: &fakeAudio{}, ins: &fakeInserter{}, sounds: &fakeSounds{}, media: &fakeMedia{}, hot: &fakeHotkeys{}, eng: &fakeEngine{text: " hello world period "}, history: &fakeHistory{saved: make(chan struct{}, 4)}, host: &fakeHost{gate: bridge.NewDictationGate()}, obs: &states{}, cfg: &cfg}
+	r := &rig{audio: &fakeAudio{}, ins: &fakeInserter{}, caret: &fakeCaret{}, sounds: &fakeSounds{}, media: &fakeMedia{}, hot: &fakeHotkeys{}, eng: &fakeEngine{text: " hello world period "}, history: &fakeHistory{saved: make(chan struct{}, 4)}, host: &fakeHost{gate: bridge.NewDictationGate()}, obs: &states{}, cfg: &cfg}
 	r.obs.h, r.obs.history = r.history, make(chan int, 4)
 	timing := DefaultTiming()
 	timing.MinDurationMs = 0
 	r.c = New(Deps{
-		Platform: platform.Services{Audio: r.audio, Inserter: r.ins, Sounds: r.sounds, Media: r.media, Hotkeys: r.hot, Context: fakeContext{}},
+		Platform: platform.Services{Audio: r.audio, Inserter: r.ins, Caret: r.caret, Sounds: r.sounds, Media: r.media, Hotkeys: r.hot, Context: fakeContext{}},
 		Engine:   r.eng,
 		History:  r.history,
 		Host:     r.host,
@@ -804,6 +822,47 @@ func TestStopAndCancelShowBeforeTheMicrophoneCloses(t *testing.T) {
 			r.obs.waitFor(t, tc.phase)
 			free()
 			r.obs.waitFor(t, tc.after)
+		})
+	}
+}
+
+// A dictation that goes mid-sentence starts lowercase, and history, Paste
+// Last and the apps get the text that went in.
+func TestADictationMidSentenceStartsLowercase(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*config.Config)
+		want string
+	}{
+		{name: "on", want: "and World."},
+		{name: "off", edit: func(c *config.Config) { c.Insertion.LowercaseMidSentence = false }, want: "And World."},
+		{name: "German", edit: func(c *config.Config) { c.Dictation.Language = "de" }, want: "And World."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, tc.edit)
+			r.eng.text = " And world period "
+			r.caret.set("Bread, butter, ")
+			r.c.Toggle()
+			r.obs.waitFor(t, "recording")
+			r.audio.speak(16000)
+			r.c.Toggle()
+			r.obs.waitFor(t, "done")
+			<-r.history.saved
+			r.ins.mu.Lock()
+			inserted := strings.Join(r.ins.texts, "|")
+			r.ins.mu.Unlock()
+			if inserted != tc.want+" " {
+				t.Fatalf("inserted %q", inserted)
+			}
+			r.history.mu.Lock()
+			final := r.history.entries[0].FinalText
+			r.history.mu.Unlock()
+			r.host.mu.Lock()
+			done := r.host.done[0].Text
+			r.host.mu.Unlock()
+			if final != tc.want || done != tc.want || r.c.LastText() != tc.want {
+				t.Fatalf("history %q, apps %q, last %q", final, done, r.c.LastText())
+			}
 		})
 	}
 }

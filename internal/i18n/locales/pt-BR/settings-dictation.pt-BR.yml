@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Só se você não copiou algo novo nesse meio tempo."
     trailing_space: "Adicionar um espaço depois do texto"
     trailing_space_detail: "Seu próximo ditado começa como uma palavra nova. Texto que termina com quebra de linha não recebe espaço."
+    lowercase_mid_sentence: "Minúscula no meio da frase"
+    lowercase_mid_sentence_detail: "Se o cursor estiver no meio de uma frase, seu ditado começa com letra minúscula. Nomes, siglas e palavras do Dicionário mantêm as maiúsculas. Desativado para alemão."
     type_in_apps: "Digitar em vez de colar nestes apps"
     type_in_apps_detail: "Para apps que bloqueiam a colagem. Mais lento para textos longos."
     remove_app: "Remover %{name}"

@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Only if you did not copy something new in the meantime."
     trailing_space: "Add a space after the text"
     trailing_space_detail: "Your next dictation starts as a new word. Text that ends with a line break gets no space."
+    lowercase_mid_sentence: "Lowercase text that goes mid-sentence"
+    lowercase_mid_sentence_detail: "When the cursor is in the middle of a sentence, the first letter of your dictation is lowercase. Names, acronyms, and Dictionary words keep their capitals. Off for German."
     type_in_apps: "Type instead of paste in these apps"
     type_in_apps_detail: "For apps that block paste. Slower for long text."
     remove_app: "Remove %{name}"

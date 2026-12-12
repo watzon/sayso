@@ -1132,14 +1132,31 @@ func (c *Controller) insert(id SessionID, text string) {
 	s := c.session(id)
 	cfg := c.config()
 	typed := s.app != nil && slices.Contains(cfg.Insertion.TypeInApps, s.app.BundleID)
-	s.finalText = &text
-	c.stateMu.Lock()
-	c.last = text
-	c.stateMu.Unlock()
-	toInsert := cfg.Insertion.TextToInsert(text)
+	c.setFinalText(s, text)
 	opts := platform.InsertOptions{RestoreClipboard: cfg.Insertion.RestoreClipboard, RestoreDelay: time.Duration(cfg.Insertion.RestoreDelayMs) * time.Millisecond, FallbackToType: typed}
 	inserter := c.d.Platform.Inserter
+	caret := c.d.Platform.Caret
+	lang := s.diagnostics.Transcribe.Language
+	if lang == "" {
+		lang = cfg.Dictation.Language
+	}
+	if !cfg.Insertion.LowercaseMidSentence || capitalizesNouns(lang) {
+		caret = nil
+	}
+	var keep []string
+	for _, r := range s.replacements {
+		keep = append(keep, r.To)
+	}
 	go func() {
+		// The caret is read just before the paste, off the controller's
+		// goroutine: an app may take up to its Accessibility timeout.
+		final := text
+		if caret != nil {
+			if before, ok := caret.TextBeforeCursor(); ok {
+				final = MidSentenceCase(text, before, keep)
+			}
+		}
+		toInsert := cfg.Insertion.TextToInsert(final)
 		started := time.Now()
 		var r platform.InsertResult
 		if inserter == nil {
@@ -1162,6 +1179,10 @@ func (c *Controller) insert(id SessionID, text string) {
 		}
 		c.do(func() {
 			s := c.session(id)
+			if final != text {
+				// History, Paste Last and the apps get the text that went in.
+				c.setFinalText(s, final)
+			}
 			s.diagnostics.Insert = &timings
 			if r.Err != nil || r.Method == "failed" || r.Method == "not_inserted" {
 				reason := "the text could not be inserted"
@@ -1169,7 +1190,7 @@ func (c *Controller) insert(id SessionID, text string) {
 					reason = r.Err.Error()
 				}
 				s.insert = &store.InsertOutcome{Result: store.InsertFailed, Reason: reason}
-				c.dispatch(Event{Kind: EvInsertFailed, Session: id, Text: text, Reason: reason})
+				c.dispatch(Event{Kind: EvInsertFailed, Session: id, Text: final, Reason: reason})
 				return
 			}
 			if r.Method == "typed" {
@@ -1186,6 +1207,14 @@ func (c *Controller) insert(id SessionID, text string) {
 			c.dispatch(Event{Kind: EvInserted, Session: id})
 		})
 	}()
+}
+
+// setFinalText sets the text of the dictation and of Paste Last.
+func (c *Controller) setFinalText(s *session, text string) {
+	s.finalText = &text
+	c.stateMu.Lock()
+	c.last = text
+	c.stateMu.Unlock()
 }
 
 // tellApps sends dictation_done to the apps that observe dictation.
