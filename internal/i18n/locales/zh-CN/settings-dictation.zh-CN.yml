@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "仅当你在此期间没有复制新内容时。"
     trailing_space: "在文本后添加空格"
     trailing_space_detail: "下一次听写会作为新词开始。以换行结尾的文本不添加空格。"
+    smart_spacing: "调整光标两侧的空格"
+    smart_spacing_detail: "听写内容会与前一个词连在一起时添加空格；后面是标点或空格时不再添加空格。"
     lowercase_mid_sentence: "句中插入时首字母小写"
     lowercase_mid_sentence_detail: "光标位于句子中间时，听写内容的首字母改为小写。人名、缩写和词典中的词保留大写。德语不适用。"
     type_in_apps: "在这些 App 中改为键入而非粘贴"

@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Solo si no copiaste algo nuevo entretanto."
     trailing_space: "Añadir un espacio después del texto"
     trailing_space_detail: "Tu siguiente dictado empieza como una palabra nueva. Un texto que termina con un salto de línea no recibe espacio."
+    smart_spacing: "Ajustar los espacios junto al cursor"
+    smart_spacing_detail: "Añade un espacio cuando tu dictado se pegaría a la palabra anterior, y omite el espacio posterior antes de un signo de puntuación o un espacio."
     lowercase_mid_sentence: "Minúscula a mitad de frase"
     lowercase_mid_sentence_detail: "Si el cursor está a mitad de una frase, tu dictado empieza en minúscula. Los nombres, las siglas y las palabras del Diccionario conservan sus mayúsculas. Desactivado en alemán."
     type_in_apps: "Escribir en lugar de pegar en estas apps"

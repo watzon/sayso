@@ -140,13 +140,15 @@ type Inserter interface {
 	WriteClipboard(text string) error
 }
 
-// CaretReader reads, without changing anything, the text just before the
-// caret in the focused text field.
+// CaretReader reads, without changing anything, the text around the caret
+// in the focused text field.
 type CaretReader interface {
-	// TextBeforeCursor is a few dozen characters before the caret; "" with
-	// ok true is the start of the field. ok is false when it is not known:
-	// no field, a secure field, or an app that does not tell.
-	TextBeforeCursor() (string, bool)
+	// TextAroundCursor is a few dozen characters before the caret, and the
+	// character after the selection that a paste replaces. "" is the start
+	// (before) or the end (after) of the field, or an after the app does
+	// not tell. ok is false when the text before is not known: no field, a
+	// secure field, or an app that does not tell.
+	TextAroundCursor() (before, after string, ok bool)
 }
 
 // ActiveApp describes the focused application and optional browser page host.

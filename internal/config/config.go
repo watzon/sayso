@@ -53,7 +53,7 @@ func Default() Config {
 			Language: "en", Model: models.DefaultModel(), LivePreview: true,
 			MinDurationMs: 300, MaxDurationS: 600, PreloadModel: true,
 		},
-		Insertion:  Insertion{RestoreClipboard: true, RestoreDelayMs: 450, TypeInApps: []string{}, TrailingSpace: true, LowercaseMidSentence: true},
+		Insertion:  Insertion{RestoreClipboard: true, RestoreDelayMs: 450, TypeInApps: []string{}, SmartSpacing: true, TrailingSpace: true, LowercaseMidSentence: true},
 		Overlay:    Overlay{Style: OverlayPill, NotchOnOtherDisplays: true, IdlePill: true, HideInFullscreen: true, FollowDisplay: true, ShowPreview: true, Size: OverlayLarge},
 		Sounds:     Sounds{Enabled: true, Volume: 0.35, Start: true, Stop: true, Cancel: true},
 		AI:         defaultAI(),
@@ -254,8 +254,11 @@ type Insertion struct {
 	RestoreClipboard bool
 	RestoreDelayMs   uint64
 	TypeInApps       []string
-	SmartSpacing     bool
-	TrailingSpace    bool
+	// SmartSpacing adds a space before a dictation that would join the word
+	// before the caret, and leaves out the trailing space before a space or
+	// punctuation (macOS).
+	SmartSpacing  bool
+	TrailingSpace bool
 	// LowercaseMidSentence lowercases the first letter of a dictation that
 	// goes into the middle of a sentence (macOS).
 	LowercaseMidSentence bool

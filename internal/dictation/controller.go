@@ -1140,7 +1140,9 @@ func (c *Controller) insert(id SessionID, text string) {
 	if lang == "" {
 		lang = cfg.Dictation.Language
 	}
-	if !cfg.Insertion.LowercaseMidSentence || capitalizesNouns(lang) {
+	matchCase := cfg.Insertion.LowercaseMidSentence && !capitalizesNouns(lang)
+	smartSpacing := cfg.Insertion.SmartSpacing
+	if !matchCase && !smartSpacing {
 		caret = nil
 	}
 	var keep []string
@@ -1151,12 +1153,21 @@ func (c *Controller) insert(id SessionID, text string) {
 		// The caret is read just before the paste, off the controller's
 		// goroutine: an app may take up to its Accessibility timeout.
 		final := text
+		toInsert := ""
+		spaced := false
 		if caret != nil {
-			if before, ok := caret.TextBeforeCursor(); ok {
-				final = MidSentenceCase(text, before, keep)
+			if before, after, ok := caret.TextAroundCursor(); ok {
+				if matchCase {
+					final = MidSentenceCase(text, before, keep)
+				}
+				if smartSpacing {
+					toInsert, spaced = FitSpacing(final, before, after, cfg.Insertion.TrailingSpace), true
+				}
 			}
 		}
-		toInsert := cfg.Insertion.TextToInsert(final)
+		if !spaced {
+			toInsert = cfg.Insertion.TextToInsert(final)
+		}
 		started := time.Now()
 		var r platform.InsertResult
 		if inserter == nil {

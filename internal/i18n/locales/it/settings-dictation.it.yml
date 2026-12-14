@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Solo se nel frattempo non hai copiato qualcosa di nuovo."
     trailing_space: "Aggiungi uno spazio dopo il testo"
     trailing_space_detail: "La tua prossima dettatura inizia come una parola nuova. Un testo che termina con un a capo non riceve lo spazio."
+    smart_spacing: "Adatta gli spazi intorno al cursore"
+    smart_spacing_detail: "Aggiunge uno spazio quando la dettatura si attaccherebbe alla parola precedente e omette lo spazio dopo davanti a punteggiatura o a uno spazio."
     lowercase_mid_sentence: "Minuscola a metà frase"
     lowercase_mid_sentence_detail: "Se il cursore è a metà di una frase, la tua dettatura inizia con la minuscola. Nomi, sigle e parole del Dizionario mantengono le maiuscole. Disattivato per il tedesco."
     type_in_apps: "Digita invece di incollare in queste app"

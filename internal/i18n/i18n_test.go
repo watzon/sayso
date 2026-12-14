@@ -10,8 +10,8 @@ import (
 
 // Leaf counts per locale, counted independently with Ruby's YAML parser.
 var wantLeaves = map[string]int{
-	"en": 1890, "es": 1918, "pt-BR": 1918, "zh-CN": 1862, "ja": 1862,
-	"de": 1890, "fr": 1918, "it": 1918, "ko": 1862, "ru": 1946, "ar": 2002,
+	"en": 1892, "es": 1920, "pt-BR": 1920, "zh-CN": 1864, "ja": 1864,
+	"de": 1892, "fr": 1920, "it": 1920, "ko": 1864, "ru": 1948, "ar": 2004,
 }
 
 func use(t *testing.T, code string) {

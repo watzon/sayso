@@ -63,20 +63,22 @@ func (i *fakeInserter) Insert(text string, _ platform.InsertOptions) platform.In
 	return platform.InsertResult{Method: "pasted", ClipboardRestored: true, Backend: "fake"}
 }
 
-// fakeCaret knows the text before the caret once set.
+// fakeCaret knows the text around the caret once set.
 type fakeCaret struct {
-	mu     sync.Mutex
-	before *string
+	mu            sync.Mutex
+	known         bool
+	before, after string
 }
 
-func (c *fakeCaret) set(before string) { c.mu.Lock(); c.before = &before; c.mu.Unlock() }
-func (c *fakeCaret) TextBeforeCursor() (string, bool) {
+func (c *fakeCaret) set(before, after string) {
+	c.mu.Lock()
+	c.known, c.before, c.after = true, before, after
+	c.mu.Unlock()
+}
+func (c *fakeCaret) TextAroundCursor() (string, string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.before == nil {
-		return "", false
-	}
-	return *c.before, true
+	return c.before, c.after, c.known
 }
 
 func (i *fakeInserter) ReadClipboard() (string, error) { return "", nil }
@@ -826,22 +828,25 @@ func TestStopAndCancelShowBeforeTheMicrophoneCloses(t *testing.T) {
 	}
 }
 
-// A dictation that goes mid-sentence starts lowercase, and history, Paste
-// Last and the apps get the text that went in.
-func TestADictationMidSentenceStartsLowercase(t *testing.T) {
+// A dictation that goes mid-sentence starts lowercase and gets the spaces
+// it needs, and history, Paste Last and the apps get the text that went in.
+func TestADictationMidSentenceFitsTheText(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		edit func(*config.Config)
-		want string
+		name         string
+		edit         func(*config.Config)
+		after        string
+		want, pasted string
 	}{
-		{name: "on", want: "and World."},
-		{name: "off", edit: func(c *config.Config) { c.Insertion.LowercaseMidSentence = false }, want: "And World."},
-		{name: "German", edit: func(c *config.Config) { c.Dictation.Language = "de" }, want: "And World."},
+		{name: "on", after: "?", want: "and World.", pasted: " and World."},
+		{name: "at the end", want: "and World.", pasted: " and World. "},
+		{name: "case off", edit: func(c *config.Config) { c.Insertion.LowercaseMidSentence = false }, after: "?", want: "And World.", pasted: " And World."},
+		{name: "spacing off", edit: func(c *config.Config) { c.Insertion.SmartSpacing = false }, after: "?", want: "and World.", pasted: "and World. "},
+		{name: "German", edit: func(c *config.Config) { c.Dictation.Language = "de" }, after: "?", want: "And World.", pasted: " And World."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, tc.edit)
 			r.eng.text = " And world period "
-			r.caret.set("Bread, butter, ")
+			r.caret.set("Bread, butter", tc.after)
 			r.c.Toggle()
 			r.obs.waitFor(t, "recording")
 			r.audio.speak(16000)
@@ -851,8 +856,8 @@ func TestADictationMidSentenceStartsLowercase(t *testing.T) {
 			r.ins.mu.Lock()
 			inserted := strings.Join(r.ins.texts, "|")
 			r.ins.mu.Unlock()
-			if inserted != tc.want+" " {
-				t.Fatalf("inserted %q", inserted)
+			if inserted != tc.pasted {
+				t.Fatalf("pasted %q, want %q", inserted, tc.pasted)
 			}
 			r.history.mu.Lock()
 			final := r.history.entries[0].FinalText
