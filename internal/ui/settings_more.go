@@ -111,8 +111,15 @@ func logoTile(c *mu.Context, p theme.Colors, pr config.Provider, size float32) {
 		}
 	}
 	t.Children(func() {
-		if src := providerLogo(logoName(pr)); src != nil {
-			mu.Image(c, src).Size(size*0.6, size*0.6).TextColor(p.Ink)
+		name := logoName(pr)
+		if src := providerLogo(name); src != nil {
+			// Image draws an SVG in its own colors, so a black one-color mark
+			// would vanish on a dark sheet; Icon draws it in the ink.
+			if s, ok := src.(*mu.SVG); ok && !strings.HasSuffix(name, "-color") {
+				mu.Icon(c, s).FontSize(size * 0.6).TextColor(p.Ink)
+				return
+			}
+			mu.Image(c, src).Size(size*0.6, size*0.6)
 			return
 		}
 		switch pr.Kind {
@@ -355,6 +362,8 @@ func (a *App) addProviderCard(c *mu.Context, p theme.Colors, on bool) {
 	})
 	if clicked(c, b) {
 		a.set.provSel = addProviderSel
+		// Claude Code may have been installed since Settings opened.
+		a.findClaude(true)
 	}
 }
 
@@ -591,23 +600,150 @@ func (a *App) removeProvider(id string) {
 	a.refreshSecrets()
 }
 
-// addProviderForm adds an OpenAI-compatible provider, or a ChatGPT one.
+// claudeProbe is what Settings › Providers knows of the Claude CLI here.
+type claudeProbe struct {
+	done, running bool
+	path          string
+}
+
+// findClaude looks for the Claude CLI off the UI thread: it scans PATH and
+// the usual install folders. force looks again after an earlier answer.
+func (a *App) findClaude(force bool) {
+	if a.claude.running || (a.claude.done && !force) {
+		return
+	}
+	a.claude.running = true
+	detect := a.detectClaude
+	if detect == nil {
+		detect = enhance.DetectClaudeCLI
+	}
+	run := func() {
+		path := detect()
+		a.post(func() {
+			a.claude = claudeProbe{done: true, path: path}
+			a.invalidate()
+		})
+	}
+	if a.d.Post == nil {
+		run() // no UI thread to come back to (tests)
+		return
+	}
+	go run()
+}
+
+// providerOfKind is the first provider of a kind.
+func (a *App) providerOfKind(k config.ProviderKind) (config.Provider, bool) {
+	for _, pr := range a.cfg.AI.Providers {
+		if pr.Kind == k {
+			return pr, true
+		}
+	}
+	return config.Provider{}, false
+}
+
+// freeProviderID is base, or base-2, base-3… when another provider has it.
+func (a *App) freeProviderID(base string) string {
+	id := base
+	for n := 2; ; n++ {
+		if _, taken := a.cfg.AI.Provider(id); !taken {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
+// planCard is a subscription of the Add form: a logo, a name, a line, and
+// a tag. It reports a click.
+func (a *App) planCard(c *mu.Context, p theme.Colors, key string, pr config.Provider, line, tag string, disabled bool) bool {
+	b := mu.ButtonBase(a.k(c, key)).Label(pr.Name).Description(line).Disabled(disabled).
+		Grow(1).Basis(0).MinWidth(240).Padding(14).Gap(12).Radius(12).AlignItems(mu.Center).Justify(mu.Start)
+	switch {
+	case disabled:
+		raised(b, p).Opacity(0.45)
+	case b.Pressed():
+		debossed(b, p)
+	default:
+		raised(b, p).Cursor(mu.CursorPointer)
+		if b.Hovered() {
+			b.Background(p.Sheet)
+		}
+	}
+	b.Children(func() {
+		logoTile(c, p, pr, 40)
+		mu.Column(c).Gap(3).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			mu.Row(c).Gap(8).AlignItems(mu.Center).Children(func() {
+				uiText(c, pr.Name, 15, 600, p.Ink).SingleLine().Ellipsis("…").Shrink(1)
+				if tag != "" {
+					badge(c, p, tag, toneMuted, "")
+				}
+			})
+			uiText(c, line, 13, 400, p.Graphite).LineHeight(1.35)
+		})
+	})
+	return !disabled && clicked(c, b)
+}
+
+// addProviderForm offers the subscriptions first, then an OpenAI-compatible
+// server with its key.
 func (a *App) addProviderForm(c *mu.Context, p theme.Colors) {
 	s := &a.set
 	mu.Column(c).Gap(14).Children(func() {
 		heading(c, p, i18n.T("settings.providers.add_a_provider"), 30).LineHeight(1.15)
+		uiText(c, i18n.T("settings.providers.add_a_provider_short"), 14, 400, p.Graphite).LineHeight(1.4)
+		caps(c, p, i18n.T("settings.providers.gallery_group_plans")).Padding(6, 0, 0, 0)
+		mu.Row(c).Gap(12).Wrap().AlignItems(mu.Stretch).Children(func() {
+			claude := config.Provider{Name: "Claude Code", Kind: config.KindClaudeCLI}
+			line, tag, off := i18n.T("settings.providers.start_claude"), "", false
+			if _, ok := a.providerOfKind(config.KindClaudeCLI); ok {
+				tag = i18n.T("settings.providers.tag_added")
+			} else if !a.claude.done || a.claude.running {
+				line, off = i18n.T("settings.general.checking"), true
+			} else if a.claude.path != "" {
+				tag = i18n.T("settings.providers.tag_found")
+			} else {
+				line, off = i18n.T("settings.providers.gallery_claude_missing"), true
+			}
+			if a.planCard(c, p, "providers.add_claude", claude, line, tag, off) {
+				a.addClaudeCode()
+			}
+			chatGPT := config.Provider{Name: "ChatGPT", Kind: config.KindChatGPT}
+			tag = ""
+			if _, ok := a.providerOfKind(config.KindChatGPT); ok {
+				tag = i18n.T("settings.providers.tag_added")
+			}
+			if a.planCard(c, p, "providers.add_chatgpt", chatGPT, i18n.T("settings.providers.gallery_chatgpt"), tag, false) {
+				a.addChatGPT()
+			}
+		})
+		mu.Box(c).Height(6)
+		rule(c, p)
+		caps(c, p, i18n.T("settings.providers.gallery_group_keys")).Padding(6, 0, 0, 0)
 		uiText(c, i18n.T("settings.providers.add_a_provider_detail"), 14, 400, p.Graphite).LineHeight(1.4)
-		a.labelled(c, p, i18n.T("settings.providers.name"), func() {
-			a.field(c, p, "providers.new.name", i18n.T("settings.providers.name"), i18n.T("settings.providers.name_placeholder"), &s.provName)
+		// Two fields a line, under the two cards, so Add provider stays above
+		// the fold of the hub's default size.
+		pair := func(first, second func()) {
+			mu.Row(c).Gap(12).Wrap().Children(func() {
+				mu.Column(c).Grow(1).Basis(0).MinWidth(240).Children(first)
+				mu.Column(c).Grow(1).Basis(0).MinWidth(240).Children(second)
+			})
+		}
+		pair(func() {
+			a.labelled(c, p, i18n.T("settings.providers.name"), func() {
+				a.field(c, p, "providers.new.name", i18n.T("settings.providers.name"), i18n.T("settings.providers.name_placeholder"), &s.provName)
+			})
+		}, func() {
+			a.labelled(c, p, i18n.T("settings.providers.base_url"), func() {
+				ltr(a.field(c, p, "providers.new.url", i18n.T("settings.providers.base_url"), "https://openrouter.ai/api/v1", &s.provURL))
+			})
 		})
-		a.labelled(c, p, i18n.T("settings.providers.base_url"), func() {
-			ltr(a.field(c, p, "providers.new.url", i18n.T("settings.providers.base_url"), "https://openrouter.ai/api/v1", &s.provURL))
-		})
-		a.labelled(c, p, i18n.T("settings.providers.api_key"), func() {
-			a.field(c, p, "providers.new.key", i18n.T("settings.providers.api_key"), i18n.TOS("settings.providers.key_placeholder", nil), &s.provKey).Password()
-		})
-		a.labelled(c, p, i18n.T("settings.providers.model"), func() {
-			a.field(c, p, "providers.new.model", i18n.T("settings.providers.model"), i18n.T("settings.providers.choose_model"), &s.provModel)
+		pair(func() {
+			a.labelled(c, p, i18n.T("settings.providers.api_key"), func() {
+				a.field(c, p, "providers.new.key", i18n.T("settings.providers.api_key"), i18n.TOS("settings.providers.key_placeholder", nil), &s.provKey).Password()
+			})
+		}, func() {
+			a.labelled(c, p, i18n.T("settings.providers.model"), func() {
+				a.field(c, p, "providers.new.model", i18n.T("settings.providers.model"), i18n.T("settings.providers.choose_model"), &s.provModel)
+			})
 		})
 		if s.provErr != "" {
 			uiText(c, s.provErr, 13, 500, p.Danger)
@@ -615,9 +751,6 @@ func (a *App) addProviderForm(c *mu.Context, p theme.Colors) {
 		mu.Row(c).Gap(8).Children(func() {
 			if a.button(c, p, "providers.add", i18n.T("settings.providers.add_provider"), bopt{kind: btnPrimary, icon: "plus"}) {
 				a.AddProvider()
-			}
-			if a.btn(c, p, "providers.add_chatgpt", i18n.T("settings.providers.gallery_chatgpt"), btnSecondary) {
-				a.addChatGPT()
 			}
 		})
 	})
@@ -668,18 +801,48 @@ func (a *App) AddProvider() {
 	a.invalidate()
 }
 
-func (a *App) addChatGPT() {
-	id := "chatgpt"
-	if _, ok := a.cfg.AI.Provider(id); ok {
+// addClaudeCode adds the Claude CLI that findClaude found, or shows the
+// one already added.
+func (a *App) addClaudeCode() {
+	if pr, ok := a.providerOfKind(config.KindClaudeCLI); ok {
+		a.set.provSel = pr.ID
+		a.loadProviderModels(pr.ID, false)
 		return
 	}
+	if !a.claude.done || a.claude.running || a.claude.path == "" {
+		return
+	}
+	path := a.claude.path
+	id := a.freeProviderID("claude-code")
+	a.cfg.AI.Providers = append(a.cfg.AI.Providers, config.Provider{ID: id, Name: "Claude Code", Kind: config.KindClaudeCLI, Path: ptr(path), Model: ptr("haiku")})
+	a.addedProvider(id)
+	a.loadProviderModels(id, false)
+}
+
+// addChatGPT adds a ChatGPT provider to sign in to, or shows the one
+// already added.
+func (a *App) addChatGPT() {
+	if pr, ok := a.providerOfKind(config.KindChatGPT); ok {
+		a.set.provSel = pr.ID
+		return
+	}
+	id := a.freeProviderID("chatgpt")
 	a.cfg.AI.Providers = append(a.cfg.AI.Providers, config.Provider{ID: id, Name: "ChatGPT", Kind: config.KindChatGPT})
+	a.addedProvider(id)
+}
+
+// addedProvider shows and saves a new subscription; the first provider
+// becomes the default.
+func (a *App) addedProvider(id string) {
 	a.set.provSel = id
 	if a.cfg.AI.DefaultProvider == nil {
 		a.cfg.AI.DefaultProvider = ptr(id)
 	}
+	a.cfg.AI.Enabled = true
+	a.set.provErr = ""
 	a.saveConfig()
 	a.refreshSecrets()
+	a.invalidate()
 }
 
 // secretSnapshot is what Settings › Providers knows of the saved secrets.

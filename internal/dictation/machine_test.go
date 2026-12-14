@@ -233,3 +233,22 @@ func TestMaxDurationAndStaleEvents(t *testing.T) {
 		t.Fatal("idle")
 	}
 }
+
+// Stop ends a recording from either trigger, and does nothing otherwise:
+// it never starts one.
+func TestStopEndsARecordingAndNeverStartsOne(t *testing.T) {
+	for _, down := range []EventKind{EvToggle, EvPushToTalkDown} {
+		mc := m()
+		mc.Handle(Event{Kind: down}, 0)
+		if !has(mc.Handle(Event{Kind: EvStop}, 900), Effect{Kind: FxTranscribe, Session: 1}) || mc.State.Kind != StateProcessing {
+			t.Fatalf("stop after %v: %+v", down, mc.State)
+		}
+		if len(mc.Handle(Event{Kind: EvStop}, 950)) != 0 || len(mc.Handle(Event{Kind: EvPushToTalkUp}, 1000)) != 0 {
+			t.Fatal("a stop or release while processing")
+		}
+	}
+	mc := m()
+	if len(mc.Handle(Event{Kind: EvStop}, 0)) != 0 || mc.State.Kind != StateIdle {
+		t.Fatalf("stop while idle: %+v", mc.State)
+	}
+}

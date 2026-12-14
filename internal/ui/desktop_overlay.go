@@ -30,7 +30,6 @@ type overlayWindow interface {
 	SetSize(w, h int)
 	SetPosition(x, y int)
 	Position() (x, y int)
-	SetIgnoreMouseEvents(ignore bool)
 	SetInputRegion(rects []mygo.Rectangle)
 }
 
@@ -241,7 +240,6 @@ func (d *Desktop) ShowOverlay(show bool) {
 	if appearing || started {
 		d.requestFocus()
 	}
-	ov.SetIgnoreMouseEvents(d.a.OverlayClickThrough())
 	d.applyInputRegion()
 	ov.ShowInactive()
 }
