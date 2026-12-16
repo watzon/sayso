@@ -271,7 +271,7 @@ func (c *Controller) loop() {
 			f()
 		case <-tick.C:
 			c.dispatch(Event{Kind: EvTick})
-			c.pollDestination()
+			c.checkDestination(nil)
 		case <-c.quit:
 			return
 		}
@@ -337,8 +337,10 @@ const mediaQuitWait = 3 * time.Second
 // Dispatch sends an event to the machine.
 func (c *Controller) Dispatch(e Event) { c.do(func() { c.dispatch(e) }) }
 
-func (c *Controller) Toggle()         { c.Dispatch(Event{Kind: EvToggle}) }
-func (c *Controller) ConfirmInsert()  { c.Dispatch(Event{Kind: EvConfirmInsert}) }
+func (c *Controller) Toggle() { c.Dispatch(Event{Kind: EvToggle}) }
+func (c *Controller) ConfirmInsert(shown State) {
+	c.do(func() { c.checkDestination(&shown) })
+}
 func (c *Controller) Stop()           { c.Dispatch(Event{Kind: EvStop}) }
 func (c *Controller) PushToTalkDown() { c.Dispatch(Event{Kind: EvPushToTalkDown}) }
 func (c *Controller) PushToTalkUp()   { c.Dispatch(Event{Kind: EvPushToTalkUp}) }
@@ -1091,7 +1093,7 @@ func (c *Controller) readyToInsert(id SessionID, ev Event) {
 	cfg := c.config()
 	s := c.session(id)
 	if cfg.Insertion.WarnBeforeAppSwitch && s.app != nil && c.d.Platform.Context != nil {
-		if cur, err := c.d.Platform.Context.ActiveApp(); err == nil && isDifferentApp(*s.app, cur) {
+		if cur, err := c.foregroundApp(); err != nil || !sameApp(*s.app, cur) {
 			ev.AwaitDestination = true
 			ev.OriginName, ev.OriginBundle = s.app.Name, s.app.BundleID
 			ev.CurrentName, ev.CurrentBundle = cur.Name, cur.BundleID
@@ -1100,7 +1102,17 @@ func (c *Controller) readyToInsert(id SessionID, ev Event) {
 	c.dispatch(ev)
 }
 
-func (c *Controller) pollDestination() {
+func (c *Controller) foregroundApp() (platform.ActiveApp, error) {
+	ctx := c.d.Platform.Context
+	if fast, ok := ctx.(interface {
+		ForegroundApp() (platform.ActiveApp, error)
+	}); ok {
+		return fast.ForegroundApp()
+	}
+	return ctx.ActiveApp()
+}
+
+func (c *Controller) checkDestination(shown *State) {
 	st := c.machine.State
 	if st.Kind != StateProcessing || st.Stage != StageAwaitingDestination || c.d.Platform.Context == nil {
 		return
@@ -1109,27 +1121,37 @@ func (c *Controller) pollDestination() {
 	if s == nil || s.app == nil {
 		return
 	}
-	cur, err := c.d.Platform.Context.ActiveApp()
+	cur, err := c.foregroundApp()
 	if err != nil || (cur.Name == "" && cur.BundleID == "") {
+		if shown != nil && c.d.Observer != nil {
+			c.d.Observer.StateChanged(st)
+		}
 		return
 	}
-	if !isDifferentApp(*s.app, cur) {
+	// Only authorize the app the user saw, never a third app that gained focus between ticks.
+	if sameApp(*s.app, cur) || (shown != nil && *shown == st && cur.Name == st.CurrentName && cur.BundleID == st.CurrentBundle) {
+		if !sameApp(*s.app, cur) {
+			s.app = &cur
+		}
 		c.dispatch(Event{Kind: EvConfirmInsert, Session: st.Session})
 		return
 	}
 	if cur.Name != st.CurrentName || cur.BundleID != st.CurrentBundle {
 		c.dispatch(Event{Kind: EvDestinationChanged, Session: st.Session, CurrentName: cur.Name, CurrentBundle: cur.BundleID})
+	} else if shown != nil && c.d.Observer != nil {
+		// A stale confirmation hid the overlay after the new target was published.
+		c.d.Observer.StateChanged(st)
 	}
 }
 
-func isDifferentApp(origin, cur platform.ActiveApp) bool {
+func sameApp(origin, cur platform.ActiveApp) bool {
 	if cur.Name == "" && cur.BundleID == "" {
 		return false
 	}
 	if origin.BundleID != "" && cur.BundleID != "" {
-		return origin.BundleID != cur.BundleID
+		return origin.BundleID == cur.BundleID
 	}
-	return origin.Name != "" && cur.Name != "" && origin.Name != cur.Name
+	return origin.Name != "" && cur.Name != "" && origin.Name == cur.Name
 }
 
 func providerName(cfg *config.Config, id string) string {

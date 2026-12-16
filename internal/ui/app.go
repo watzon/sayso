@@ -101,7 +101,7 @@ type Engine interface {
 // *dictation.Controller implements it.
 type Dictation interface {
 	Toggle()
-	ConfirmInsert()
+	ConfirmInsert(dictation.State)
 	Stop()
 	Cancel()
 	PushToTalkDown()
@@ -202,22 +202,22 @@ type App struct {
 	noticeAt   time.Time
 	incognito  bool
 
-	home  homeState
-	hist  historyState
-	dict  dictState
-	sty   stylesState
-	mdl   modelsState
-	set   settingsState
-	ov    overlayState
-	pop   popoverState
-	pick  pickerState
-	onb   onboardingState
-	news  whatsNewState
+	home          homeState
+	hist          historyState
+	dict          dictState
+	sty           stylesState
+	mdl           modelsState
+	set           settingsState
+	ov            overlayState
+	pop           popoverState
+	pick          pickerState
+	onb           onboardingState
+	news          whatsNewState
 	upd           updateState
 	asks          []*approvalAsk
 	hotkeysPaused bool
 	flash         string // a one-line notice under the page title
-	snap snapshot
+	snap          snapshot
 	// detectAI finds the AI tools of onboarding; nil looks on this computer.
 	detectAI func(enhance.LanguageModel) detected
 	// detectClaude finds the Claude CLI for Settings › Providers; nil looks
@@ -536,7 +536,7 @@ func (a *App) ConfirmInsert() {
 		s.YieldOverlayFocus()
 	}
 	if a.d.Dictation != nil {
-		a.d.Dictation.ConfirmInsert()
+		a.d.Dictation.ConfirmInsert(a.state)
 	}
 }
 

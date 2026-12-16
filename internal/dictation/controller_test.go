@@ -858,8 +858,10 @@ func TestWarnBeforeAppSwitchHoldsUntilConfirmed(t *testing.T) {
 		t.Fatalf("inserted before confirmation: %v", r.ins.texts)
 	}
 
-	// Switching to a third app updates CurrentName live.
+	// A click from the old warning must not authorize a different target.
+	stale := r.c.State()
 	ctx.set(platform.ActiveApp{Name: "Slack", BundleID: "com.tinyspeck.slackmacgap"})
+	r.c.ConfirmInsert(stale)
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if r.c.State().CurrentName == "Slack" {
@@ -871,7 +873,7 @@ func TestWarnBeforeAppSwitchHoldsUntilConfirmed(t *testing.T) {
 		t.Fatalf("expected CurrentName Slack, got %q", r.c.State().CurrentName)
 	}
 
-	r.c.ConfirmInsert()
+	r.c.ConfirmInsert(r.c.State())
 	r.obs.waitFor(t, "done")
 	if len(r.ins.texts) != 1 {
 		t.Fatalf("expected 1 insertion after confirm, got %d", len(r.ins.texts))

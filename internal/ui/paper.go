@@ -390,9 +390,10 @@ func (a *App) appBadge(c *mu.Context, name, bundle string, size float32) {
 
 // appIcons caches app icons by bundle id; nil means the app has none.
 type appIcons struct {
-	mu    sync.Mutex
-	known map[string]*mu.Bitmap
-	busy  map[string]bool
+	render sync.Mutex // Bound concurrent native TIFF allocations.
+	mu     sync.Mutex
+	known  map[string]*mu.Bitmap
+	busy   map[string]bool
 	// names are the display names of installed apps; "" for an app that
 	// is not installed.
 	names     map[string]string
@@ -421,7 +422,10 @@ func (a *App) appIcon(bundle string) *mu.Bitmap {
 	src := a.d.Platform.AppIcons
 	go func() {
 		var bm *mu.Bitmap
-		if data := src.AppIconPNG(bundle, 64); len(data) > 0 {
+		ic.render.Lock()
+		data := src.AppIconPNG(bundle, 64)
+		ic.render.Unlock()
+		if len(data) > 0 {
 			if img, err := png.Decode(bytes.NewReader(data)); err == nil {
 				bm = mu.NewBitmap(img)
 			}
@@ -440,7 +444,7 @@ func (a *App) appIcon(bundle string) *mu.Bitmap {
 // PreloadAppIcons warms the icon cache in the background for currently open
 // GUI apps so switching apps mid-dictation shows real icons immediately.
 func (a *App) PreloadAppIcons() {
-	if a.d.Platform == nil || a.d.Platform.AppIcons == nil {
+	if !a.cfg.Insertion.WarnBeforeAppSwitch || a.d.Platform == nil || a.d.Platform.AppIcons == nil {
 		return
 	}
 	lister, ok := a.d.Platform.AppIcons.(interface{ RunningAppBundles() []string })

@@ -177,7 +177,10 @@ func TestDestinationWarningOffersInsertionInBothOverlayStyles(t *testing.T) {
 			if action.W <= 0 || action.H <= 0 || action.X < 0 || action.X+action.W > float32(w)+1 {
 				t.Fatalf("insert action outside overlay: %+v", action)
 			}
-			a.ConfirmInsert()
+			tt.ClickAt(action.X+action.W/2, action.Y+action.H/2)
+			if env.dict.count("confirm_insert") != 1 {
+				t.Fatalf("unexpected calls: %v", env.dict.calls)
+			}
 			if sh.yielded != 1 {
 				t.Fatalf("expected YieldOverlayFocus to be called once, got %d", sh.yielded)
 			}
