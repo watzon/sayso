@@ -11,7 +11,8 @@ import (
 	"path/filepath"
 
 	"github.com/hajimehoshi/go-mp3"
-	"github.com/mewkiz/flac"
+
+	"github.com/watzon/sayso/internal/store"
 )
 
 // The audio of a job (sayso-speech/src/jobs/audio.rs): a file read as
@@ -256,7 +257,7 @@ func readWAVData(r io.Reader, size uint32, channels int, rate uint32, format uin
 }
 
 func readFLAC(r io.Reader, name string, m *mono) error {
-	stream, err := flac.New(r)
+	stream, err := store.OpenFLAC(r)
 	if err != nil {
 		return fmt.Errorf("%s is not an audio file that can be read. %s", name, audioFormats)
 	}

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +23,9 @@ import (
 const (
 	audioExtension = "flac"
 	// minFLACSamples: the encoder needs a minimum block, so very short audio is padded.
-	minFLACSamples = 16
-	flacBlockSize  = 4096
+	minFLACSamples   = 16
+	flacBlockSize    = 4096
+	streamInfoOffset = 8 // FLAC signature and metadata block header
 )
 
 // AudioError is a FLAC encode or decode failure.
@@ -192,12 +195,32 @@ func EncodeFLAC(samples []float32) ([]byte, error) {
 	if err := enc.Close(); err != nil {
 		return nil, &AudioError{"FLAC write failed: " + err.Error()}
 	}
+	// Close includes the short final block in STREAMINFO's bounds. AudioToolbox
+	// needs both bounds to describe the nominal fixed block size, even for
+	// a single short frame. Keep the encoder's sample count and PCM checksum.
+	binary.BigEndian.PutUint16(out.buf[streamInfoOffset:], flacBlockSize)
+	binary.BigEndian.PutUint16(out.buf[streamInfoOffset+2:], flacBlockSize)
 	return out.buf, nil
+}
+
+// OpenFLAC reads a stream, including older Sayso recordings whose final
+// block was shorter than the minimum allowed in STREAMINFO.
+func OpenFLAC(r io.Reader) (*flac.Stream, error) {
+	br := bufio.NewReader(r)
+	// Only adjust our single STREAMINFO block followed by a fixed-block frame.
+	if h, err := br.Peek(44); err == nil && string(h[:8]) == "fLaC\x80\x00\x00\x22" && h[42] == 0xff && h[43] == 0xf8 {
+		bounds := h[streamInfoOffset:]
+		minSize := binary.BigEndian.Uint16(bounds)
+		if minSize > 0 && minSize < minFLACSamples && binary.BigEndian.Uint16(bounds[2:]) == flacBlockSize {
+			binary.BigEndian.PutUint16(bounds, flacBlockSize)
+		}
+	}
+	return flac.New(br)
 }
 
 // DecodeFLAC decodes FLAC to mono samples in [-1, 1], averaging channels.
 func DecodeFLAC(b []byte) ([]float32, error) {
-	stream, err := flac.New(bytes.NewReader(b))
+	stream, err := OpenFLAC(bytes.NewReader(b))
 	if err != nil {
 		return nil, &AudioError{"FLAC header: " + err.Error()}
 	}
