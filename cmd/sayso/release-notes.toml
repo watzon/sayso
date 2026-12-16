@@ -20,6 +20,31 @@
 #   url = "https://…"
 
 [[release]]
+version = "0.19.0"
+title = "Caret-aware dictation, app-switch guard, and sided hotkeys"
+
+[[release.item]]
+icon = "sparkle"
+title = "Fit dictations into existing text"
+text = "Mid-sentence dictations adjust leading capitalization and surrounding spaces around your cursor, while keeping acronyms, Dictionary entries, and AI styles intact."
+systems = ["macos"]
+
+[[release.item]]
+icon = "overlay"
+title = "Warn before inserting into another app"
+text = "Enable the opt-in app-switch warning in Dictation settings to hold text when you switch windows mid-dictation, with one-click insert or automatic paste when you switch back."
+
+[[release.item]]
+icon = "keyboard"
+title = "Left and right modifier shortcuts"
+text = "The hotkey recorder distinguishes left and right Command, Control, Option, and Shift keys, and clicking the recording overlay stops cleanly without stealing focus."
+
+[[release.item]]
+icon = "cloud"
+title = "Claude CLI provider and platform fixes"
+text = "Brought back Claude CLI in Add Provider with subscription options first, restored the Linux tray menu and draggable pill, and fixed macOS history FLAC playback."
+
+[[release]]
 version = "0.18.0"
 title = "Go, TypeScript, and Rust SDKs, live Host API audio, and standalone cleanup runtime"
 
