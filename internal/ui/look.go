@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"log"
+	"math"
 	"sync"
 
 	mu "github.com/egoist/mygo/ui"
@@ -52,9 +53,33 @@ func (a *App) dark(system bool) bool {
 	return system
 }
 
-// look sets the window's theme and direction for this frame and returns its
-// colors. Views call it first.
+// SetUIScale sets the base UI zoom factor (1 for none), used on Linux X11
+// when Xft.dpi exceeds the display's integer scale factor.
+func (a *App) SetUIScale(scale float32) {
+	if math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) || scale <= 0 {
+		scale = 1
+	}
+	a.uiScale = scale
+}
+
+// uiScaleFactor returns the base UI zoom factor, defaulting to 1.
+func (a *App) uiScaleFactor() float32 {
+	if a.uiScale <= 0 {
+		return 1
+	}
+	return a.uiScale
+}
+
+// look sets the window's zoom, theme and direction for this frame and returns
+// its colors. Views call it first.
 func (a *App) look(c *mu.Context) theme.Colors {
+	return a.lookWithZoom(c, 1)
+}
+
+// lookWithZoom sets the window's zoom (zoom times the base UI scale), theme
+// and direction for this frame and returns its colors.
+func (a *App) lookWithZoom(c *mu.Context, zoom float32) theme.Colors {
+	c.SetZoom(zoom * a.uiScaleFactor())
 	th := a.themes.get(a.cfg.Appearance.Ink, a.dark(c.Theme().Dark))
 	c.SetTheme(th.UI)
 	applyDirection(c)

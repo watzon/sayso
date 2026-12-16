@@ -562,3 +562,26 @@ func TestX11GrabSeesXTestKeys(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestShouldReadX11DPI(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"no display", map[string]string{}, false},
+		{"x11 session", map[string]string{"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"}, true},
+		{"wayland with xwayland display", map[string]string{"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, false},
+		{"wayland forced to x11", map[string]string{"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "GDK_BACKEND": "x11"}, true},
+		{"wayland forced to x11 list", map[string]string{"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "GDK_BACKEND": "x11,wayland"}, true},
+		{"wayland prefers wayland", map[string]string{"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "GDK_BACKEND": "wayland,x11"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := shouldReadX11DPI(func(k string) string { return tc.env[k] })
+			if got != tc.want {
+				t.Errorf("shouldReadX11DPI(%v) = %v, want %v", tc.env, got, tc.want)
+			}
+		})
+	}
+}
