@@ -29,7 +29,7 @@ internal class VoicePipeline(
     }
 
     fun local(raw: String, before: String, after: String): String =
-        core.postProcess(raw, before, after, settings.dictationMode).ifBlank { raw }
+        core.postProcess(raw, before, after, settings.dictationMode)
 
     fun enhance(transcript: String): String? {
         val id = style?.id ?: return null

@@ -321,6 +321,10 @@ class VoiceController(context: Context, private val host: VoiceHost) {
         val before = if (policy.sensitive) "" else host.textBeforeCursor(CONTEXT)
         val after = if (policy.sensitive) "" else host.textAfterCursor(CONTEXT)
         val local = pipeline.local(raw, before, after)
+        if (local.isEmpty()) {
+            fail(session, "Didn't catch that")
+            return
+        }
         val style = pipeline.style
         fun finish(enhanced: String?) {
             if (!machine.complete(session)) return
@@ -345,10 +349,10 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             }
             afterInsert()
         }
-        if (style == null) return finish(null)
+        if (style == null || local.isBlank()) return finish(null)
         styleLabel = style.name
         host.onVoiceChanged()
-        val transcript = core.postProcess(raw, before, after, DictationMode.STANDARD).ifBlank { raw }
+        val transcript = core.postProcess(raw, before, after, DictationMode.STANDARD)
         // A delayed worker or a late native response must not hold the keyboard or insert twice.
         styleTimeout = Runnable { finish(null) }.also { main.postDelayed(it, VoiceCore.DEFAULT_TIMEOUT_MS.toLong()) }
         cloudJob = worker.submit {

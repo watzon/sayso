@@ -31,6 +31,8 @@ class VoicePipelineTest {
 
         override fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String, mode: DictationMode): String {
             calls.add(mode.name)
+            if (raw == "new paragraph") return "\n\n"
+            if (raw == "um" && mode == DictationMode.RAMBLER) return ""
             return if (mode == DictationMode.RAMBLER) " local " else " standard "
         }
 
@@ -47,6 +49,13 @@ class VoicePipelineTest {
     private val cloud = CloudConfig(styleProvider = CloudStyleProvider.OPENAI, styleApiKey = "k")
     private val rambler = VoiceSettings(dictationMode = DictationMode.RAMBLER, cloud = cloud)
     private val entry = VoiceHistoryEntry(0, 1, 2, "local", "raw", "spoken", "inserted")
+
+    @Test
+    fun preserveFormattingOnlyCommandsAndEmptyCleanup() {
+        val pipeline = VoicePipeline(core, rambler, open)
+        assertEquals("\n\n", pipeline.local("new paragraph", "one", "two"))
+        assertEquals("", pipeline.local("um", "", ""))
+    }
 
     @Test
     fun standardNeverEnhancesAndRecordsOnce() {

@@ -196,14 +196,15 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // A dictation belongs to the field it started in.
-        if (!restarting) {
+        val nextFlags = editorFlagsFor(info.inputType, info.imeOptions)
+        if (!restarting || flags.privacy != nextFlags.privacy) {
             keyboardView.cancelAllTouches()
             voice.cancel()
         }
         voice.undo.clear()
         settings = settingsStore.load()
         inputType = info.inputType
-        flags = editorFlagsFor(info.inputType, info.imeOptions)
+        flags = nextFlags
         imeAction = imeActionFor(info.imeOptions)
         multiLine = isMultiLine(info.inputType)
         engine.setEditorFlags(flags)
