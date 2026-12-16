@@ -339,6 +339,7 @@ func (c *Controller) Dispatch(e Event) { c.do(func() { c.dispatch(e) }) }
 
 func (c *Controller) Toggle()         { c.Dispatch(Event{Kind: EvToggle}) }
 func (c *Controller) ConfirmInsert()  { c.Dispatch(Event{Kind: EvConfirmInsert}) }
+func (c *Controller) Stop()           { c.Dispatch(Event{Kind: EvStop}) }
 func (c *Controller) PushToTalkDown() { c.Dispatch(Event{Kind: EvPushToTalkDown}) }
 func (c *Controller) PushToTalkUp()   { c.Dispatch(Event{Kind: EvPushToTalkUp}) }
 func (c *Controller) Cancel()         { c.Dispatch(Event{Kind: EvCancel}) }

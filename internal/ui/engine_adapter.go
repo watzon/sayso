@@ -62,9 +62,12 @@ func (e *EngineAdapter) StartStream(session uint64, o dictation.SessionOptions) 
 // BridgeEngine is the engine for bridge.Services.
 func (e *EngineAdapter) BridgeEngine() bridge.Engine { return e.Adapter }
 
-// FindEngine is the engine program: the config's path, else the one next
-// to this executable, else engine.DefaultEnginePath.
+// FindEngine is the engine program: the config's path, else SAYSO_ENGINE_PATH,
+// else the one next to this executable, else engine.DefaultEnginePath.
 func FindEngine(configured string) (string, error) {
+	if configured == "" {
+		configured = os.Getenv("SAYSO_ENGINE_PATH")
+	}
 	if configured != "" {
 		if _, err := os.Stat(configured); err != nil {
 			return "", fmt.Errorf("engine %s: %w", configured, err)

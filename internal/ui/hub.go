@@ -49,6 +49,9 @@ func (a *App) HubView(c *mu.Context) {
 }
 
 func (a *App) hubShortcuts(c *mu.Context) {
+	if a.set.recording != "" {
+		return
+	}
 	for i, pg := range Pages {
 		if c.Shortcut(mu.Cmd, mu.Key1+mu.Key(i)) {
 			a.SetPage(pg)
@@ -62,7 +65,7 @@ func (a *App) hubShortcuts(c *mu.Context) {
 		case a.Recording():
 			a.CancelDictation()
 		case a.sty.editing || a.sty.baseOpen:
-			a.sty.close()
+			a.closeStyleDrawer()
 		case a.inSettings:
 			a.CloseSettings()
 		}
