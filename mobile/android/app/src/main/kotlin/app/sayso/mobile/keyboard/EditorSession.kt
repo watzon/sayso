@@ -56,11 +56,13 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
         return true
     }
 
-    fun apply(action: CommitAction) {
+    fun apply(action: CommitAction, deleted: ((String) -> Unit)? = null) {
         editor.batch {
             if (action.deleteBefore > 0) {
-                val available = editor.textBeforeCursor(action.deleteBefore).length
+                val before = editor.textBeforeCursor(action.deleteBefore)
+                val available = before.length
                 val length = minOf(action.deleteBefore, available)
+                deleted?.invoke(before.takeLast(length))
                 editor.deleteBefore(length)
                 moveCursor(-length)
             }
@@ -74,19 +76,22 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
     }
 
     /** Deletes one character, or a surrogate pair. Returns false when there was nothing to delete. */
-    fun deleteCharBefore(): Boolean {
+    fun deleteCharBefore(deleted: ((String) -> Unit)? = null): Boolean {
         val before = editor.textBeforeCursor(2)
         if (before.isEmpty()) return false
         val length = if (before.length == 2 && Character.isSurrogatePair(before[0], before[1])) 2 else 1
+        deleted?.invoke(before.takeLast(length))
         editor.deleteBefore(length)
         moveCursor(-length)
         return true
     }
 
     /** Deletes the word before the cursor and the spaces after it. Returns false when there was nothing to delete. */
-    fun deleteWordBefore(): Boolean {
-        val length = wordDeleteLength(editor.textBeforeCursor(WORD_LOOKBACK))
+    fun deleteWordBefore(deleted: ((String) -> Unit)? = null): Boolean {
+        val before = editor.textBeforeCursor(WORD_LOOKBACK)
+        val length = wordDeleteLength(before)
         if (length == 0) return false
+        deleted?.invoke(before.takeLast(length))
         editor.deleteBefore(length)
         moveCursor(-length)
         return true

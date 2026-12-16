@@ -9,6 +9,7 @@ plugins {
 // subfolder per ABI holding libsayso_core.so (default mobile/build/jniLibs).
 // -PsaysoHostLibDir: a folder with the core and the JNI library built for this
 // computer (build-android.sh makes it); the JVM tests then drive the real core.
+val revision = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }.standardOutput.asText.get().trim()
 val coreAbis = listOf("arm64-v8a", "x86_64")
 val saysoCoreDir = file(providers.gradleProperty("saysoCoreDir").getOrElse("../../build/jniLibs"))
 val coreBuilt = coreAbis.all { File(saysoCoreDir, "$it/libsayso_core.so").exists() }
@@ -65,6 +66,7 @@ android {
         applicationId = "app.sayso.mobile"
         minSdk = 26
         targetSdk = 37
+        buildConfigField("String", "GIT_REVISION", "\"$revision\"")
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "TELEMETRY_APP_ID", "\"${saysoTelemetryAppId.replace("\"", "")}\"")
@@ -160,4 +162,5 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     if (saysoSherpa) implementation(files(sherpaAar))
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }

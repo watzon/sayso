@@ -42,6 +42,8 @@ interface VoiceHost {
     /** Inserts at the cursor through the keyboard's editor session. */
     fun insertDictation(text: String)
 
+    fun onDictation(raw: String, text: String) {}
+
     /** Deletes [length] characters before the cursor. */
     fun deleteBeforeCursor(length: Int)
 
@@ -350,6 +352,7 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             cancelCloud()
             val text = enhanced ?: local
             asr.idle()
+            if (!policy.sensitive) host.onDictation(raw, text)
             host.insertDictation(text)
             val record = VoiceHistoryEntry(
                 timestampMs = System.currentTimeMillis(),
@@ -407,6 +410,7 @@ class VoiceController(context: Context, private val host: VoiceHost) {
                 !valid() -> undo.clear()
                 text == null -> machine.refuse("Cleanup failed")
                 else -> {
+                    if (!policy.sensitive) host.onDictation(pending.transcript, text)
                     host.replaceDictation(pending.inserted.length, text)
                     undo.record(text)
                 }

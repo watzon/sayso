@@ -5,6 +5,7 @@ import app.sayso.mobile.engine.AutocorrectMode
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardSettingsStoreTest {
@@ -31,6 +32,7 @@ class KeyboardSettingsStoreTest {
         val store = KeyboardSettingsStore(prefs)
         assertEquals(KeyboardSettings(), store.load())
         assertFalse(store.load().sound)
+        assertFalse(store.load().typingDiagnosticsEnabled)
         val changed = KeyboardSettings(
             haptics = false, sound = true, autocorrect = AutocorrectMode.STRICT,
             nextWordPrediction = false, doubleSpacePeriod = false, swipeTypingEnabled = false,
@@ -38,6 +40,13 @@ class KeyboardSettingsStoreTest {
         )
         store.save(changed)
         assertEquals(changed, KeyboardSettingsStore(prefs).load())
+        assertFalse(KeyboardSettingsStore(prefs).load().typingDiagnosticsEnabled)
+        store.save(changed.copy(diagnostics = false, typingDiagnosticsEnabled = true))
+        val optedIn = KeyboardSettingsStore(prefs).load()
+        assertTrue(optedIn.typingDiagnosticsEnabled)
+        assertFalse(optedIn.diagnostics)
+        store.save(optedIn.copy(typingDiagnosticsEnabled = false))
+        assertFalse(KeyboardSettingsStore(prefs).load().typingDiagnosticsEnabled)
         store.save(KeyboardSettings())
         assertEquals(KeyboardSettings(), KeyboardSettingsStore(prefs).load())
     }

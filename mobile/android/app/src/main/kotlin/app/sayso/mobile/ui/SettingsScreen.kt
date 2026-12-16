@@ -67,6 +67,8 @@ fun SettingsScreen(
             onChange(settings.copy(diagnostics = it))
         }
         TelemetryToggle(telemetry, onTelemetry)
+        Gap(32)
+        TypingDiagnostics(settings.typingDiagnosticsEnabled) { onChange(settings.copy(typingDiagnosticsEnabled = it)) }
         Gap(20)
         Acknowledgements()
     }

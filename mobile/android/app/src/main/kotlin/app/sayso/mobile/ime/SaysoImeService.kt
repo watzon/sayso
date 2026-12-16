@@ -1,6 +1,13 @@
 package app.sayso.mobile.ime
 
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.text.InputType
+import app.sayso.mobile.BuildConfig
+import app.sayso.mobile.diagnostics.TypingLogs
+import app.sayso.mobile.diagnostics.TypingSession
+import app.sayso.mobile.diagnostics.layoutName
 import android.os.SystemClock
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
@@ -64,6 +71,56 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     private var inputType = 0
     private var revertWord: String? = null
 
+    private var diagnosticEditor: EditorInfo? = null
+    private var recording: TypingSession? = null
+    private var logGeneration = 0L
+    private var resolvedKey: String? = null
+    private val preferenceChange = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!settingsStore.load().typingDiagnosticsEnabled) finishDiagnostics()
+    }
+
+    private fun finishDiagnostics() {
+        diagnosticEditor = null
+        if (recording != null && logGeneration == TypingLogs.generation) recording?.close()
+        recording = null
+    }
+
+    private val log: TypingSession?
+        get() {
+            val info = diagnosticEditor ?: return null
+            if (currentInputEditorInfo !== info || currentInputConnection == null || flags.privacy ||
+                editorFlagsFor(info.inputType, info.imeOptions).privacy) {
+                finishDiagnostics()
+                return null
+            }
+            if (logGeneration != TypingLogs.generation) {
+                recording = null
+                logGeneration = TypingLogs.generation
+            }
+            if (recording == null) {
+                recording = TypingSession.open(settings.typingDiagnosticsEnabled, flags, SystemClock::elapsedRealtime) {
+                    TypingLogs.append(applicationContext, it)
+                }
+                keyboardView.keyboard?.let { startDiagnostics(it, "") }
+            }
+            return recording
+        }
+
+    private fun startDiagnostics(board: Keyboard, before: String) {
+        val info = diagnosticEditor ?: return
+        val density = resources.displayMetrics.density
+        recording?.start(mapOf(
+            "layout" to board.layoutName(), "widthDp" to board.width / density, "heightDp" to board.height / density,
+            "keyHeightDp" to settings.keyHeightDp, "numberRow" to settings.numberRowEnabled,
+            "inputType" to info.inputType, "inputClass" to (info.inputType and InputType.TYPE_MASK_CLASS),
+            "variation" to (info.inputType and InputType.TYPE_MASK_VARIATION), "targetPackage" to info.packageName,
+            "version" to BuildConfig.VERSION_NAME, "gitCommit" to BuildConfig.GIT_REVISION, "device" to Build.MODEL,
+            "settings" to mapOf("autocorrect" to settings.autocorrect.name, "doubleSpacePeriod" to settings.doubleSpacePeriod,
+                "swipe" to settings.swipeTypingEnabled, "numberRow" to settings.numberRowEnabled,
+                "nextWordPrediction" to settings.nextWordPrediction),
+        ), before)
+    }
+
     private val editor = object : TextEditor {
         override fun textBeforeCursor(length: Int): String =
             currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
@@ -91,11 +148,14 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         super.onCreate()
         engine = SaysoEngine.get(this)
         settingsStore = KeyboardSettingsStore(this)
+        getSharedPreferences("keyboard", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferenceChange)
         voice = VoiceController(this, voiceHost)
         Telemetry.get(this).launched()
     }
 
     override fun onDestroy() {
+        getSharedPreferences("keyboard", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(preferenceChange)
+        finishDiagnostics()
         voice.destroy()
         super.onDestroy()
     }
@@ -106,22 +166,26 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         override fun textAfterCursor(length: Int): String =
             currentInputConnection?.getTextAfterCursor(length, 0)?.toString().orEmpty()
 
+        override fun onDictation(raw: String, text: String) {
+            log?.dictation(voice.mode.name.lowercase(), "inserted", raw, text)
+        }
+
         override fun insertDictation(text: String) {
             doubleSpace.reset()
             session?.insert(text)
-            engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+            resetContext()
             revertWord = null
             afterEdit()
         }
 
         override fun deleteBeforeCursor(length: Int) {
             session?.apply(CommitAction(length, ""))
-            engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+            resetContext()
         }
 
         override fun replaceDictation(length: Int, text: String) {
             session?.apply(CommitAction(length, text))
-            engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+            resetContext()
             afterEdit()
         }
 
@@ -168,7 +232,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             this,
             emojiStore,
             onEmoji = ::commitText,
-            onBackspace = ::onBackspace,
+            onBackspace = { onBackspace() },
             onLetters = { showEmoji(false) },
             onSearch = ::openEmojiSearch,
         )
@@ -178,7 +242,10 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             voice,
             onCancel = voice::cancel,
             onStop = voice::done,
-            onRetry = { voice.retry(flags, imeAction) },
+            onRetry = {
+                log?.dictation(voice.mode.name.lowercase(), "retried")
+                voice.retry(flags, imeAction)
+            },
             onMode = ::chooseMode,
         )
         voiceBar = bar
@@ -215,8 +282,20 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        finishDiagnostics()
+        if (::keyboardView.isInitialized) keyboardView.cancelAllTouches()
+        super.onStartInput(attribute, restarting)
+    }
+
+    override fun onFinishInput() {
+        finishDiagnostics()
+        super.onFinishInput()
+    }
+
     // The keyboard may record only while it is on screen.
     override fun onFinishInputView(finishingInput: Boolean) {
+        finishDiagnostics()
         keyboardView.cancelAllTouches()
         modePopup?.dismiss()
         voice.cancel()
@@ -225,6 +304,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        finishDiagnostics()
         super.onStartInputView(info, restarting)
         // A dictation belongs to the field it started in.
         val nextFlags = editorFlagsFor(info.inputType, info.imeOptions)
@@ -257,10 +337,22 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         showEmoji(false)
 
         session = EditorSession(editor, info.initialSelStart.coerceAtLeast(0))
-        engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+        val before = editor.textBeforeCursor(CONTEXT_LENGTH)
+        engine.setContext(before)
+        if (settings.typingDiagnosticsEnabled && !flags.privacy && info.inputType != InputType.TYPE_NULL) {
+            diagnosticEditor = info
+            logGeneration = TypingLogs.generation
+            log?.move(before)
+        }
         shift.reset()
         revertWord = null
         afterEdit()
+    }
+
+    private fun resetContext() {
+        val before = editor.textBeforeCursor(CONTEXT_LENGTH)
+        engine.setContext(before)
+        log?.move(before)
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
@@ -269,7 +361,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         if (!s.movedExternally(newSelStart, newSelEnd)) return
         s.resetCursor(newSelStart)
         doubleSpace.reset()
-        engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+        resetContext()
         revertWord = null
         voice.clearInsertion()
         afterEdit()
@@ -294,13 +386,30 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     // KeyboardActionListener
 
+    override fun onTap(key: Key, x: Float, y: Float, perform: () -> Unit) {
+        val active = log
+        val board = keyboardView.keyboard
+        if (active == null || board == null || emojiSearching) return perform()
+        val before = active.composing()
+        val state = shift.state
+        resolvedKey = null
+        perform()
+        if (active === log) active.tap(board, resources.displayMetrics.density, key, x, y, state, before, resolvedKey)
+        resolvedKey = null
+    }
+
     override fun onLetter(key: Key, x: Float, y: Float, timeMs: Long) {
         if (emojiSearching) return emojiSearch.type(key.spec.label)
         val code = engine.onTouch(x, y, timeMs, shift.isUpperCase)
         if (code == TypingEngine.NO_KEY) return
         val char = code.toChar()
         doubleSpace.reset()
-        session?.insert((if (shift.isUpperCase) char.uppercaseChar() else char).toString())
+        val text = (if (shift.isUpperCase) char.uppercaseChar() else char).toString()
+        session?.insert(text)
+        log?.let {
+            resolvedKey = text
+            it.text(CommitAction(0, text))
+        }
         shift.onLetter()
         revertWord = null
         voice.clearInsertion()
@@ -310,27 +419,40 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     override fun onSwipe(trace: FloatArray, pointCount: Int) {
         val s = session ?: return
         if (!settings.canSwipe(flags, emojiSearching)) return
-        if (!s.applySwipe(engine, trace, pointCount, shift.isUpperCase)) return
+        val action = engine.onSwipe(trace, pointCount, shift.isUpperCase)
+        val board = keyboardView.keyboard
+        if (action.text.isEmpty() && action.deleteBefore == 0) {
+            if (board != null) log?.swipe(board, trace, pointCount, action)
+            return
+        }
+        s.apply(action)
         doubleSpace.reset()
         shift.onLetter()
         revertWord = null
         voice.clearInsertion()
         afterEdit()
+        if (board != null) log?.swipe(board, trace, pointCount, action)
     }
 
-    override fun onText(text: String) {
+    override fun onText(text: String, accent: Boolean) {
         if (emojiSearching) return emojiSearch.type(text)
-        commitText(text)
+        commitText(text, accent)
     }
 
     /** Types [text] into the editor: a key's text, or an emoji. */
-    private fun commitText(text: String) {
+    private fun commitText(text: String, accent: Boolean = false) {
         doubleSpace.reset()
         if (text.length == 1 && text[0] in SEPARATORS) {
             commitSeparator(text[0])
             return
         }
-        session?.apply(engine.onText(text))
+        val action = engine.onText(text)
+        session?.apply(action)
+        log?.let {
+            resolvedKey = text
+            if (text.any { c -> c.isLetterOrDigit() || c == '\'' }) it.text(action, accent)
+            else it.separator(action, text.last())
+        }
         if (text.any { it.isLetter() }) shift.onLetter()
         revertWord = null
         voice.clearInsertion()
@@ -346,6 +468,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             return
         }
         s.apply(period)
+        log?.doubleSpace(period)
         engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         revertWord = null
         voice.clearInsertion()
@@ -356,26 +479,39 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
 
-    override fun onBackspace() {
+    override fun onBackspace(repeated: Boolean) {
         if (emojiSearching) return emojiSearch.deleteChar()
         val s = session ?: return
         val selected = currentInputConnection?.getSelectedText(0)
         val period = if (selected.isNullOrEmpty()) doubleSpace.onBackspace(editor.textBeforeCursor(2)) else null
         doubleSpace.reset()
+        val active = log
+        var deleted = ""
+        var restored = ""
+        var kind = if (repeated) "repeat_delete" else "delete_char"
+        val capture: ((String) -> Unit)? = if (active != null) ({ deleted = it }) else null
         if (period != null) {
-            s.apply(period)
+            s.apply(period, capture)
+            restored = period.text
+            kind = "undo_double_space"
             engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         } else if (!selected.isNullOrEmpty()) {
+            if (active != null) deleted = selected.takeLast(64).toString()
             currentInputConnection?.commitText("", 1)
             engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         } else {
             // Right after an autocorrect the engine restores what was typed, without the separator.
             val action = engine.onBackspace()
             when {
-                action != null -> s.apply(action)
-                !s.deleteCharBefore() -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                action != null -> {
+                    s.apply(action, capture)
+                    kind = if (action.text.isEmpty()) "undo_swipe" else "undo_auto_correct"
+                    restored = action.text
+                }
+                !s.deleteCharBefore(capture) -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
         }
+        if (active != null && active === log) active.backspace(kind, deleted, restored, selection = !selected.isNullOrEmpty())
         revertWord = null
         voice.clearInsertion()
         afterEdit()
@@ -384,7 +520,9 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     override fun onDeleteWord() {
         if (emojiSearching) return emojiSearch.clear()
         doubleSpace.reset()
-        session?.deleteWordBefore()
+        var deleted = ""
+        session?.deleteWordBefore { deleted = it }
+        log?.backspace("delete_word", deleted)
         engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         revertWord = null
         voice.clearInsertion()
@@ -419,6 +557,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onKeyboardLaidOut(keyboard: Keyboard) {
+        log?.let { startDiagnostics(keyboard, it.context) }
         if (keyboard.mode == KeyboardMode.LETTERS) engine.setLayout(keyboard.engineLayout())
         if (settings.diagnostics) refreshStrip()
     }
@@ -426,17 +565,19 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     private fun onEnter() {
         voice.clearInsertion()
         refreshStrip()
+        if (imeAction != ImeAction.NEWLINE || !multiLine) log?.separator(CommitAction(0, ""), '\n')
         when {
             imeAction != ImeAction.NEWLINE -> currentInputConnection?.performEditorAction(imeAction.editorAction)
             multiLine -> commitSeparator('\n')
             else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
-        if (imeAction != ImeAction.NEWLINE || !multiLine) engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+        if (imeAction != ImeAction.NEWLINE || !multiLine) resetContext()
     }
 
     private fun commitSeparator(char: Char) {
         val action = engine.onSpaceOrPunct(char)
         session?.apply(action)
+        log?.separator(action, char)
         revertWord = if (action.wasAutocorrect) action.original else null
         voice.clearInsertion()
         afterEdit()
@@ -444,7 +585,9 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     private fun pick(index: Int) {
         doubleSpace.reset()
-        session?.apply(engine.pickSuggestion(index))
+        val action = engine.pickSuggestion(index)
+        session?.apply(action)
+        log?.pick(action, index)
         revertWord = null
         voice.clearInsertion()
         afterEdit()
@@ -453,12 +596,14 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     private fun revert() {
         doubleSpace.reset()
         if (voice.undo.inserted != null) {
-            voice.undoLast()
+            if (voice.undoLast()) log?.dictation(voice.mode.name.lowercase(), "reverted")
             afterEdit()
             return
         }
         val action = engine.revertLastAutocorrect() ?: return
-        session?.apply(action)
+        var deleted = ""
+        session?.apply(action) { deleted = it }
+        log?.backspace("undo_auto_correct", deleted, action.text)
         revertWord = null
         afterEdit()
     }
@@ -520,7 +665,9 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     private fun refreshStrip() {
         strip.mode = voice.mode
-        strip.show(engine.suggestions(), revertWord, inserted = voice.undo.inserted != null)
+        val suggestions = engine.suggestions()
+        log?.candidates = suggestions
+        strip.show(suggestions, revertWord, inserted = voice.undo.inserted != null)
         if (settings.diagnostics) {
             val d = engine.diagnostics()
             keyboardView.diagnostics = d

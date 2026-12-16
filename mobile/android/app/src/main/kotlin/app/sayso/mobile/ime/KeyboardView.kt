@@ -33,11 +33,12 @@ interface KeyboardActionListener {
     /** A letter key was tapped at the given point. The engine decides which letter it was. */
     fun onLetter(key: Key, x: Float, y: Float, timeMs: Long)
     fun onSwipe(trace: FloatArray, pointCount: Int)
-    fun onText(text: String)
+    fun onTap(key: Key, x: Float, y: Float, perform: () -> Unit)
+    fun onText(text: String, accent: Boolean = false)
     fun onSpecialKey(code: Int, timeMs: Long)
     fun onSpace()
     fun onSpaceLongPress()
-    fun onBackspace()
+    fun onBackspace(repeated: Boolean = false)
     fun onDeleteWord()
     fun onCursorMove(steps: Int)
     fun onKeyboardLaidOut(keyboard: Keyboard)
@@ -132,7 +133,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
             override fun run() {
                 if (phase != Phase.PRESSED && phase != Phase.REPEAT) return
                 phase = Phase.REPEAT
-                listener.onBackspace()
+                listener.onBackspace(repeated = true)
                 postDelayed(this, REPEAT_INTERVAL_MS)
             }
         }
@@ -193,8 +194,8 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         if (soundEnabled) playSoundEffect(SoundEffectConstants.CLICK)
         if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         when (p.key.spec.kind) {
-            KeyKind.SHIFT -> { listener.onSpecialKey(KeyCodes.SHIFT, p.downTime); p.phase = Phase.DONE }
-            KeyKind.BACKSPACE -> { listener.onBackspace(); postDelayed(p.repeat, LONG_PRESS_MS) }
+            KeyKind.SHIFT -> { tap(p) { listener.onSpecialKey(KeyCodes.SHIFT, p.downTime) }; p.phase = Phase.DONE }
+            KeyKind.BACKSPACE -> { tap(p) { listener.onBackspace() }; postDelayed(p.repeat, LONG_PRESS_MS) }
             KeyKind.SPACE -> postDelayed(p.longPress, LONG_PRESS_MS)
             else -> if (p.key.spec.longPress.isNotEmpty()) postDelayed(p.longPress, LONG_PRESS_MS)
         }
@@ -256,22 +257,26 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         when (p.phase) {
             Phase.PRESSED -> commit(p)
             Phase.SWIPING -> listener.onSwipe(trace.points, trace.count)
-            Phase.ACCENTS -> listener.onText(cased(p.key.spec.longPress[p.accentIndex]))
+            Phase.ACCENTS -> tap(p) { listener.onText(cased(p.key.spec.longPress[p.accentIndex]), accent = true) }
             else -> Unit
         }
         p.phase = Phase.DONE
     }
 
+    private fun tap(p: Pointer, perform: () -> Unit) = listener.onTap(p.key, p.downX, p.downY, perform)
+
     private fun commit(p: Pointer) {
         removeCallbacks(p.longPress)
         p.phase = Phase.DONE
         val spec = p.key.spec
-        when (spec.kind) {
-            KeyKind.LETTER -> listener.onLetter(p.key, p.downX, p.downY, p.downTime)
-            KeyKind.CHARACTER -> listener.onText(spec.label)
-            KeyKind.SPACE -> listener.onSpace()
-            KeyKind.SHIFT, KeyKind.BACKSPACE -> Unit
-            else -> listener.onSpecialKey(spec.code, p.downTime)
+        if (spec.kind == KeyKind.SHIFT || spec.kind == KeyKind.BACKSPACE) return
+        tap(p) {
+            when (spec.kind) {
+                KeyKind.LETTER -> listener.onLetter(p.key, p.downX, p.downY, p.downTime)
+                KeyKind.CHARACTER -> listener.onText(spec.label)
+                KeyKind.SPACE -> listener.onSpace()
+                else -> listener.onSpecialKey(spec.code, p.downTime)
+            }
         }
     }
 

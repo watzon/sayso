@@ -17,6 +17,7 @@ data class KeyboardSettings(
     val keyHeightDp: Int = 48,
     val sound: Boolean = false,
     val diagnostics: Boolean = false,
+    val typingDiagnosticsEnabled: Boolean = false,
 ) {
     fun enginePreferences() = EnginePreferences(autocorrect, nextWordPrediction)
 }
@@ -37,6 +38,7 @@ class KeyboardSettingsStore internal constructor(private val prefs: SharedPrefer
             swipeTypingEnabled = prefs.getBoolean(SWIPE_TYPING, defaults.swipeTypingEnabled),
             numberRowEnabled = prefs.getBoolean(NUMBER_ROW, defaults.numberRowEnabled),
             diagnostics = prefs.getBoolean(DIAGNOSTICS, defaults.diagnostics),
+            typingDiagnosticsEnabled = prefs.getBoolean(TYPING_DIAGNOSTICS, defaults.typingDiagnosticsEnabled),
         )
     }
 
@@ -51,6 +53,7 @@ class KeyboardSettingsStore internal constructor(private val prefs: SharedPrefer
             putBoolean(SWIPE_TYPING, settings.swipeTypingEnabled)
             putBoolean(NUMBER_ROW, settings.numberRowEnabled)
             putBoolean(DIAGNOSTICS, settings.diagnostics)
+            putBoolean(TYPING_DIAGNOSTICS, settings.typingDiagnosticsEnabled)
         }
     }
 
@@ -67,5 +70,6 @@ class KeyboardSettingsStore internal constructor(private val prefs: SharedPrefer
         const val SWIPE_TYPING = "swipe_typing"
         const val NUMBER_ROW = "number_row"
         const val DIAGNOSTICS = "developer_diagnostics"
+        const val TYPING_DIAGNOSTICS = "typing_diagnostics_enabled"
     }
 }
