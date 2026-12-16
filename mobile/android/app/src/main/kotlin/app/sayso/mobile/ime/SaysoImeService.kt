@@ -212,6 +212,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
         applyPalette(KeyboardPalette.forUiMode(resources.configuration.uiMode))
         keyboardView.hapticsEnabled = settings.haptics
+        keyboardView.soundEnabled = settings.sound
         keyboardView.numberRowEnabled = settings.numberRowEnabled
         doubleSpace.enabled = settings.doubleSpacePeriod
         keyboardView.enterLabel = imeAction.label
