@@ -13,6 +13,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -95,13 +101,18 @@ fun SetupScreen(
         Heading("Try the keyboard")
         Gap(15)
         var focused by remember { mutableStateOf(false) }
+        val reveal = remember { BringIntoViewRequester() }
+        val keyboardHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(focused, keyboardHeight) {
+            if (focused && keyboardHeight > 0) reveal.bringIntoView()
+        }
         val shape = RoundedCornerShape(14.dp)
         val style = typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 23.sp, color = colors.onSurface)
         BasicTextField(
             state = playground,
             textStyle = style,
             cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(reveal).onFocusChanged { focused = it.isFocused }
                 .background(colors.surfaceContainerLow, shape)
                 .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.onSurfaceVariant, shape),
             decorator = { field ->
