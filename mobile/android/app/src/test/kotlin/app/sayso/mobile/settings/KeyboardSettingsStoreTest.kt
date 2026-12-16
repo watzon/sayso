@@ -31,10 +31,11 @@ class KeyboardSettingsStoreTest {
         }
         val store = KeyboardSettingsStore(prefs)
         assertEquals(KeyboardSettings(), store.load())
+        assertTrue(store.load().emojiSuggestionsEnabled)
         assertFalse(store.load().sound)
         assertFalse(store.load().typingDiagnosticsEnabled)
         val changed = KeyboardSettings(
-            haptics = false, sound = true, autocorrect = AutocorrectMode.STRICT,
+            emojiSuggestionsEnabled = false, haptics = false, sound = true, autocorrect = AutocorrectMode.STRICT,
             nextWordPrediction = false, doubleSpacePeriod = false, swipeTypingEnabled = false,
             numberRowEnabled = true, keyHeightDp = 56, diagnostics = true,
         )

@@ -30,12 +30,15 @@ internal class SuggestionStrip(val width: Float) {
     }
 
     companion object {
+        const val EMOJI_SLOT = -2
+
         /** Keep engine indices intact when centering the preferred completion. */
-        fun indices(words: List<Suggestion>, revert: Boolean): List<Int> {
-            if (words.isEmpty()) return listOf(-1, -1, -1)
+        fun indices(words: List<Suggestion>, revert: Boolean, emoji: Boolean = false): List<Int> {
+            if (words.isEmpty()) return listOf(-1, -1, if (emoji) EMOJI_SLOT else -1)
             val best = words.indexOfFirst { it.isAutoCommit }.coerceAtLeast(0)
             val others = words.indices.filter { it != best }
-            return listOf(if (revert) -1 else others.getOrNull(0) ?: -1, best, others.getOrNull(if (revert) 0 else 1) ?: -1)
+            val right = if (emoji) EMOJI_SLOT else others.getOrNull(if (revert) 0 else 1) ?: -1
+            return listOf(if (revert) -1 else others.getOrNull(0) ?: -1, best, right)
         }
     }
 }

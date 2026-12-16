@@ -17,6 +17,7 @@ data class KeyboardSettings(
     val keyHeightDp: Int = 48,
     val sound: Boolean = false,
     val diagnostics: Boolean = false,
+    val emojiSuggestionsEnabled: Boolean = true,
     val typingDiagnosticsEnabled: Boolean = false,
 ) {
     fun enginePreferences() = EnginePreferences(autocorrect, nextWordPrediction)
@@ -33,6 +34,7 @@ class KeyboardSettingsStore internal constructor(private val prefs: SharedPrefer
             keyHeightDp = prefs.getInt(KEY_HEIGHT, defaults.keyHeightDp).coerceIn(40, 56),
             sound = prefs.getBoolean(SOUND, defaults.sound),
             autocorrect = enumOr(prefs.getString(AUTOCORRECT, null), defaults.autocorrect),
+            emojiSuggestionsEnabled = prefs.getBoolean(EMOJI, defaults.emojiSuggestionsEnabled),
             nextWordPrediction = prefs.getBoolean(NEXT_WORD, defaults.nextWordPrediction),
             doubleSpacePeriod = prefs.getBoolean(DOUBLE_SPACE_PERIOD, defaults.doubleSpacePeriod),
             swipeTypingEnabled = prefs.getBoolean(SWIPE_TYPING, defaults.swipeTypingEnabled),
@@ -48,6 +50,7 @@ class KeyboardSettingsStore internal constructor(private val prefs: SharedPrefer
             putInt(KEY_HEIGHT, settings.keyHeightDp)
             putBoolean(SOUND, settings.sound)
             putString(AUTOCORRECT, settings.autocorrect.name)
+            putBoolean(EMOJI, settings.emojiSuggestionsEnabled)
             putBoolean(NEXT_WORD, settings.nextWordPrediction)
             putBoolean(DOUBLE_SPACE_PERIOD, settings.doubleSpacePeriod)
             putBoolean(SWIPE_TYPING, settings.swipeTypingEnabled)
@@ -65,6 +68,7 @@ class KeyboardSettingsStore internal constructor(private val prefs: SharedPrefer
         const val KEY_HEIGHT = "key_height_dp"
         const val SOUND = "sound"
         const val AUTOCORRECT = "autocorrect"
+        const val EMOJI = "emoji_suggestions_enabled"
         const val NEXT_WORD = "next_word_prediction"
         const val DOUBLE_SPACE_PERIOD = "double_space_period"
         const val SWIPE_TYPING = "swipe_typing"

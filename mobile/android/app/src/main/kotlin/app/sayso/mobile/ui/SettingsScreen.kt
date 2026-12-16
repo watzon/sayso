@@ -38,6 +38,7 @@ fun SettingsScreen(
             }
         }, "Strict corrects only when one word is a clear winner.") { onChange(settings.copy(autocorrect = it)) }
         Toggle("Next-word prediction", settings.nextWordPrediction) { onChange(settings.copy(nextWordPrediction = it)) }
+        Toggle("Emoji suggestions", settings.emojiSuggestionsEnabled) { onChange(settings.copy(emojiSuggestionsEnabled = it)) }
         Toggle("Swipe typing", settings.swipeTypingEnabled) { onChange(settings.copy(swipeTypingEnabled = it)) }
         Toggle("Number row", settings.numberRowEnabled) { onChange(settings.copy(numberRowEnabled = it)) }
         Toggle("Double-space inserts a period", settings.doubleSpacePeriod) { onChange(settings.copy(doubleSpacePeriod = it)) }

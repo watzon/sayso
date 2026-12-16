@@ -27,6 +27,35 @@ private class FakeEditor(initial: String = "") : TextEditor {
 }
 
 class EditorSessionTest {
+    @Test fun emojiReplacesComposingButAppendsAfterSpaceAndUndoesAsOneEdit() {
+        for (suffix in listOf("", " ")) {
+            val editor = FakeEditor("a ")
+            val session = EditorSession(editor, 2)
+            session.resetEmojiContext("a ")
+            for (c in "wave$suffix") session.insert(c.toString())
+            val prefix = if (suffix.isEmpty()) "a " else "a wave "
+            assertEquals(CommitAction(if (suffix.isEmpty()) 4 else 0, "👋🏾 "), session.acceptEmoji("👋🏾"))
+            assertEquals(prefix + "👋🏾 ", editor.text.toString())
+            assertEquals("👋🏾 ", session.undoEmoji())
+            assertEquals(prefix, editor.text.toString())
+            assertEquals(prefix.length, session.expectedCursor)
+            assertEquals(prefix, session.emojiContext)
+            assertEquals(null, session.undoEmoji())
+        }
+    }
+
+    @Test fun staleOrDisabledContextCannotReplaceHostText() {
+        val editor = FakeEditor("draft")
+        val session = EditorSession(editor, 5)
+        session.resetEmojiContext("pizza")
+        assertEquals(null, session.acceptEmoji("🍕"))
+        session.resetEmojiContext(null)
+        session.insert("fire")
+        assertEquals(null, session.emojiContext)
+        assertEquals(null, session.acceptEmoji("🔥"))
+        assertEquals("draftfire", editor.text.toString())
+    }
+
     @Test
     fun swipeAppliesOnlyTheEngineEditAndIgnoresRejection() {
         val editor = FakeEditor("hi ")

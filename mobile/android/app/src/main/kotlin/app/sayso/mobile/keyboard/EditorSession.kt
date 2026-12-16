@@ -21,12 +21,41 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
     var expectedCursor: Int = cursor
         private set
 
+    // Mirror only the bounded suffix needed for suggestions, without a binder read per tap.
+    internal var emojiContext: String? = null
+        private set
+    private var lastEmoji: String? = null
+
+    internal fun resetEmojiContext(before: String?) {
+        emojiContext = before?.takeLast(WORD_LOOKBACK)
+        lastEmoji = null
+    }
+
+    internal fun acceptEmoji(form: String): CommitAction? {
+        val before = emojiContext ?: return null
+        if (before.isEmpty() || editor.textBeforeCursor(before.length) != before) return null
+        val word = before.takeLastWhile(::isWordChar)
+        val action = CommitAction(word.length, "$form ")
+        apply(action)
+        lastEmoji = action.text
+        return action
+    }
+
+    internal fun undoEmoji(): String? {
+        val inserted = lastEmoji ?: return null
+        lastEmoji = null
+        if (editor.textBeforeCursor(inserted.length) != inserted) return null
+        apply(CommitAction(inserted.length, ""))
+        return inserted
+    }
+
     // Cursor positions our edits produced that the editor has not reported yet.
     // Selection updates arrive late, so an update for an earlier edit is not a user move.
     private val pending = ArrayDeque<Int>()
 
     fun resetCursor(cursor: Int) {
         expectedCursor = cursor
+        resetEmojiContext(null)
         pending.clear()
     }
 
@@ -44,6 +73,8 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
     }
 
     private fun moveCursor(delta: Int) {
+        lastEmoji = null
+        if (delta < 0) emojiContext = emojiContext?.dropLast(-delta)
         expectedCursor += delta
         pending.addLast(expectedCursor)
         if (pending.size > MAX_PENDING) pending.removeFirst()
@@ -72,6 +103,7 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
 
     fun insert(text: String) {
         editor.insert(text)
+        emojiContext = emojiContext?.let { (it + text).takeLast(WORD_LOOKBACK) }
         moveCursor(text.length)
     }
 

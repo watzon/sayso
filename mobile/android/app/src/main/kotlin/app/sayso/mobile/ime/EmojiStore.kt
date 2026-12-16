@@ -10,7 +10,12 @@ import app.sayso.mobile.emoji.Emoji
 import app.sayso.mobile.emoji.EmojiCatalog
 import app.sayso.mobile.emoji.EmojiRecents
 import app.sayso.mobile.emoji.EmojiTones
+import app.sayso.mobile.engine.EditorFlags
+import app.sayso.mobile.emoji.EmojiSuggestions
 import java.util.concurrent.Executors
+
+internal fun canRecordEmoji(active: EditorFlags, current: EditorFlags?): Boolean =
+    !active.privacy && current?.privacy == false
 
 /**
  * The emoji catalog for this process, read from the APK asset and filtered by
@@ -24,6 +29,8 @@ class EmojiStore(context: Context, private val isPrivate: () -> Boolean) {
 
     val recents: EmojiRecents = EmojiRecents.decode(prefs.getString(RECENT, null))
     val tones: EmojiTones = EmojiTones.decode(prefs.getString(TONES, null))
+
+    internal val suggestions get() = matcher
 
     /** Calls [onReady] on the main thread with the catalog, at once when it is already loaded. */
     fun catalog(onReady: (EmojiCatalog) -> Unit) {
@@ -53,13 +60,15 @@ class EmojiStore(context: Context, private val isPrivate: () -> Boolean) {
 
         @Volatile
         var loaded: EmojiCatalog? = null
+        @Volatile
+        var matcher: EmojiSuggestions? = null
         val loader = Executors.newSingleThreadExecutor { Thread(it, "sayso-emoji").apply { isDaemon = true } }
         val main = Handler(Looper.getMainLooper())
 
         fun load(context: Context): EmojiCatalog {
             val paint = Paint()
             return context.assets.open(ASSET).bufferedReader().useLines { lines ->
-                EmojiCatalog.parse(lines) { paint.hasGlyph(it) }
+                EmojiCatalog.parse(lines) { paint.hasGlyph(it) }.also { matcher = EmojiSuggestions(it) }
             }
         }
     }

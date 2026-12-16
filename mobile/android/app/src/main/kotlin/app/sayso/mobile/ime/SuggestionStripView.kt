@@ -14,6 +14,7 @@ const val STRIP_HEIGHT_DP = 56f
 @SuppressLint("ViewConstructor")
 class SuggestionStripView(
     context: Context,
+    private val onEmoji: (String) -> Unit,
     private val onPick: (Int) -> Unit,
     private val onRevert: () -> Unit,
     private val onMic: () -> Unit,
@@ -29,6 +30,7 @@ class SuggestionStripView(
     internal var onTool: (StripAction) -> Unit = {}
     private var tools = false
     private var inserted = false
+    private var emoji: String? = null
     private var suggestions: List<Suggestion> = emptyList()
     private var indices = emptyList<Int>()
     private var revertWord: String? = null
@@ -40,11 +42,12 @@ class SuggestionStripView(
         invalidate()
     }
 
-    fun show(suggestions: List<Suggestion>, revertWord: String?, inserted: Boolean = false) {
+    fun show(suggestions: List<Suggestion>, revertWord: String?, inserted: Boolean = false, emoji: String? = null) {
+        this.emoji = emoji
         this.suggestions = suggestions.take(3)
         this.revertWord = revertWord
         this.inserted = inserted
-        indices = SuggestionStrip.indices(this.suggestions, revertWord != null)
+        indices = SuggestionStrip.indices(this.suggestions, revertWord != null, emoji != null)
         if (inserted) closeTools()
         invalidate()
     }
@@ -73,7 +76,8 @@ class SuggestionStripView(
                     StripAction.REVERT -> onRevert()
                     StripAction.LEFT, StripAction.CENTER, StripAction.RIGHT -> {
                         val index = indices.getOrNull(hit.ordinal - StripAction.LEFT.ordinal) ?: -1
-                        if (index >= 0) onPick(index)
+                        if (index == SuggestionStrip.EMOJI_SLOT) emoji?.let(onEmoji)
+                        else if (index >= 0) onPick(index)
                     }
                     else -> onTool(hit)
                 }
@@ -113,6 +117,9 @@ class SuggestionStripView(
                         canvas.box(x, 29f, w, 36f, palette.accentWash, 10f)
                         canvas.icon(StripIcon.UNDO, x - w / 2 + 13f, 29f, 17f)
                         canvas.label(revertWord.orEmpty(), x + 10f, 29f, w - 30f)
+                    } else if (indices[slot] == SuggestionStrip.EMOJI_SLOT) {
+                        if (pressed == StripAction.RIGHT) canvas.box(x, 29f, w, 36f, palette.pressedKey, 10f)
+                        canvas.label(emoji.orEmpty(), x, 29f, w - 6f, 25f)
                     } else if (word != null) {
                         if (pressed.ordinal == StripAction.LEFT.ordinal + slot) {
                             canvas.box(x, 29f, w, 36f, palette.pressedKey, 10f)

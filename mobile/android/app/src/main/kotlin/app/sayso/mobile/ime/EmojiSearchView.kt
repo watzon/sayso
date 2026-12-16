@@ -14,18 +14,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.sayso.mobile.R
 import app.sayso.mobile.emoji.Emoji
+import app.sayso.mobile.emoji.EmojiCategory
 
-/**
- * Emoji search, above the letter keys: a row of results and the query. The
- * IME sends the keys it types to [type] and [deleteChar] instead of the
- * editor while this is open.
- */
 @SuppressLint("ViewConstructor")
-class EmojiSearchView(
+internal class EmojiSearchView(
     context: Context,
     private val store: EmojiStore,
-    private val onEmoji: (String) -> Unit,
-    private val onClose: () -> Unit,
+    private val search: EmojiSearch,
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = v * density
@@ -38,9 +33,6 @@ class EmojiSearchView(
             empty.setTextColor(value.graphite)
             for (i in 0 until results.childCount) results.getChildAt(i).invalidate()
         }
-
-    var query = ""
-        private set
 
     private var found: List<Emoji> = emptyList()
 
@@ -55,7 +47,7 @@ class EmojiSearchView(
         itemAnimator = null
         overScrollMode = OVER_SCROLL_NEVER
     }
-    private val queryRow = EmojiInputStrip(context, onClose, ::deleteChar, onClear = ::clear)
+    private val queryRow = EmojiInputStrip(context, { search.close(true) }, search::deleteChar, onClear = search::clear)
     private val empty = TextView(context).apply {
         text = "No emoji"
         typeface = resources.getFont(R.font.instrumentsans_medium)
@@ -72,32 +64,14 @@ class EmojiSearchView(
         addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(44f).toInt()))
     }
 
-    fun open() {
-        query = ""
-        update()
-    }
-
-    fun type(text: String) {
-        query += text.lowercase()
-        update()
-    }
-
-    fun deleteChar() {
-        if (query.isEmpty()) return
-        query = query.dropLast(Character.charCount(query.codePointBefore(query.length)))
-        update()
-    }
-
-    fun clear() {
-        query = ""
-        update()
-    }
-
-    private fun update() {
-        val q = query
+    fun showQuery(q: String) {
         store.catalog { catalog ->
-            if (q != query) return@catalog
-            found = if (q.isBlank()) store.recents.items.mapNotNull(catalog::find).distinct() else catalog.search(q)
+            if (q != search.query) return@catalog
+            found = if (q.isBlank()) {
+                store.recents.items.mapNotNull(catalog::find).distinct().ifEmpty {
+                    catalog.categories[EmojiCategory.SMILEYS].orEmpty()
+                }
+            } else catalog.search(q)
             @SuppressLint("NotifyDataSetChanged")
             adapter.notifyDataSetChanged()
             val noMatches = q.isNotBlank() && found.isEmpty()
@@ -127,8 +101,7 @@ class EmojiSearchView(
         init {
             setOnClickListener {
                 if (form.isNotEmpty()) {
-                    store.used(form)
-                    onEmoji(form)
+                    search.pick(form)
                 }
             }
         }
@@ -151,7 +124,7 @@ class EmojiSearchView(
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (isPressed) {
+            if (isPressed || isFocused) {
                 emojiPaint.color = palette.pressedKey
                 canvas.drawRoundRect(dp(2f), dp(2f), width - dp(2f), height - dp(2f), dp(8f), dp(8f), emojiPaint)
             }
