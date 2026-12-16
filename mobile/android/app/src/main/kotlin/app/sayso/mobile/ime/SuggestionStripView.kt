@@ -49,8 +49,10 @@ class SuggestionStripView(
         invalidate()
     }
 
+    private fun dp(value: Float) = (density * value).toInt()
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (density * STRIP_HEIGHT_DP).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dp(STRIP_HEIGHT_DP))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -86,7 +88,7 @@ class SuggestionStripView(
     override fun onDraw(canvas: Canvas) = with(drawing) {
         canvas.save()
         canvas.scale(density, density)
-        canvas.drawColor(palette.ground)
+        canvas.box(layout.width / 2, STRIP_HEIGHT_DP / 2, layout.width, STRIP_HEIGHT_DP, palette.ground, 0f)
         canvas.box(layout.width / 2, 0.5f, layout.width, 1f, palette.rule, 0f)
         if (inserted) {
             canvas.icon(StripIcon.CHECK, 19f, 29f, color = palette.accent)
