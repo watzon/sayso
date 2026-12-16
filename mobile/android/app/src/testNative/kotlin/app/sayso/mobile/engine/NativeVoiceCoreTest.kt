@@ -95,6 +95,25 @@ class NativeVoiceCoreTest {
     }
 
     @Test
+    fun modeAndEmojiReachTheNativeProcessor() {
+        assertEquals("Um hello 🚀", voice.postProcess("um hello rocket emoji", "", ""))
+        assertEquals("Hello", voice.postProcess("um hello", "", "", DictationMode.RAMBLER).removeSuffix("."))
+        assertNull(SaysoCore.postProcess(typing.handle, byteArrayOf(), byteArrayOf(), byteArrayOf(), 99))
+    }
+
+    @Test
+    fun privateEngineBlocksBothCloudCallsEvenWhenConfigured() {
+        val base = startServer()
+        val cloud = CloudConfig(
+            asrProvider = CloudAsrProvider.OPENAI_COMPATIBLE, asrBaseUrl = "$base/ok",
+            styleProvider = CloudStyleProvider.OPENAI_COMPATIBLE, styleBaseUrl = "$base/ok", styleModel = "test",
+        )
+        typing.setEditorFlags(TEXT.copy(privacy = true))
+        assertNull(voice.transcribeCloud(ShortArray(16000), cloud))
+        assertEquals(EnhanceResult("secret", false, "private field"), voice.enhance("polished", "secret", cloud))
+    }
+
+    @Test
     fun emojiAndAccentsSurviveTheRoundTrip() {
         assertEquals("Café 🎉 ok", voice.postProcess("café 🎉 ok", "", ""))
     }

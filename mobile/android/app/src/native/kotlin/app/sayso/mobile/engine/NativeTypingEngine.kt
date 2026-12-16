@@ -67,6 +67,14 @@ class NativeTypingEngine internal constructor(internal val handle: Long) : Typin
     override fun onTouch(x: Float, y: Float, timeMs: Long, shifted: Boolean): Int =
         SaysoCore.onTouch(handle, x, y, timeMs, shifted)
 
+    override fun onSwipe(trace: FloatArray, pointCount: Int, shifted: Boolean): CommitAction {
+        if (pointCount !in 2..512 || trace.size < 3 * pointCount) return CommitAction(0, "")
+        val rc = SaysoCore.onSwipe(handle, trace, pointCount, shifted, action, text)
+        val edit = replaceOrNull(rc, "onSwipe") ?: return CommitAction(0, "")
+        lastSeparator = null
+        return edit
+    }
+
     override fun onText(text: String): CommitAction {
         var result = CommitAction(0, "")
         var i = 0

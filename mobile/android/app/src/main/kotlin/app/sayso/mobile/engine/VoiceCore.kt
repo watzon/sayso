@@ -18,7 +18,7 @@ interface VoiceCore {
      * Applies personal dictionary words, replacements, spoken punctuation,
      * and smart spacing and capitalization for where the cursor is.
      */
-    fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String): String
+    fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String, mode: DictationMode = DictationMode.STANDARD): String
 
     /** Built-in styles first, then custom ones. */
     fun styles(): List<VoiceStyle>
@@ -61,6 +61,8 @@ data class VoiceStyle(
     val builtIn: Boolean,
 )
 
+enum class DictationMode(val code: Int) { STANDARD(0), RAMBLER(1) }
+
 enum class CloudAsrProvider { OFF, OPENAI_WHISPER, GROQ, OPENAI_COMPATIBLE }
 enum class CloudStyleProvider { OFF, OPENAI, OPENAI_COMPATIBLE, ANTHROPIC }
 
@@ -102,7 +104,7 @@ class FakeVoiceCore : VoiceCore {
     private val entries = mutableListOf<VoiceHistoryEntry>()
     private var nextId = 1L
 
-    override fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String): String {
+    override fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String, mode: DictationMode): String {
         val t = raw.trim()
         if (t.isEmpty()) return t
         val needsSpace = textBeforeCursor.isNotEmpty() && !textBeforeCursor.last().isWhitespace()

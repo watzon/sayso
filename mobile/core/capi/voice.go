@@ -56,6 +56,15 @@ func listArgs(s *session, buf *C.char, cap C.int32_t) C.int32_t {
 //export sayso_post_process_transcript
 func sayso_post_process_transcript(h C.sayso_engine, raw *C.char, rawLen C.int32_t, before *C.char, beforeLen C.int32_t,
 	after *C.char, afterLen C.int32_t, out *C.char, cap C.int32_t) C.int32_t {
+	return sayso_post_process_mode(h, raw, rawLen, before, beforeLen, after, afterLen, C.SAYSO_DICTATION_STANDARD, out, cap)
+}
+
+//export sayso_post_process_mode
+func sayso_post_process_mode(h C.sayso_engine, raw *C.char, rawLen C.int32_t, before *C.char, beforeLen C.int32_t,
+	after *C.char, afterLen, mode C.int32_t, out *C.char, cap C.int32_t) C.int32_t {
+	if mode != C.SAYSO_DICTATION_STANDARD && mode != C.SAYSO_DICTATION_RAMBLER {
+		return C.SAYSO_ERR_ARG
+	}
 	s := acquire(h)
 	if s == nil {
 		return C.SAYSO_ERR_HANDLE
@@ -70,7 +79,7 @@ func sayso_post_process_transcript(h C.sayso_engine, raw *C.char, rawLen C.int32
 	if rc := listArgs(s, out, cap); rc != C.SAYSO_OK {
 		return rc
 	}
-	return sizedText(out, cap, voice.PostProcess(r, b, a, s.e.VoiceDictionary()))
+	return sizedText(out, cap, voice.PostProcessMode(r, b, a, s.e.VoiceDictionary(), mode == C.SAYSO_DICTATION_RAMBLER))
 }
 
 //export sayso_list_styles
@@ -177,6 +186,12 @@ func sayso_transcribe_cloud(h C.sayso_engine, cfg *C.sayso_cloud, pcm *C.int16_t
 		s.release()
 		return s.fail(C.SAYSO_ERR_ARG, errors.New("bad arguments"))
 	}
+	if s.e.Flags()&engine.FlagPrivacy != 0 {
+		s.release()
+		*outLen = 0
+		writeText(errBuf, errCap, "private field")
+		return C.SAYSO_ERR_CLOUD
+	}
 	words := s.e.VoiceDictionary().Words
 	s.release()
 	audio := unsafe.Slice((*int16)(unsafe.Pointer(pcm)), int(samples))
@@ -209,6 +224,12 @@ func sayso_enhance(h C.sayso_engine, cfg *C.sayso_cloud, styleID *C.char, styleL
 	if !ok1 || !ok2 || !ok3 || !voiceOut(out, cap, outLen) {
 		s.release()
 		return s.fail(C.SAYSO_ERR_ARG, errors.New("bad arguments"))
+	}
+	if s.e.Flags()&engine.FlagPrivacy != 0 {
+		s.release()
+		writeText(errBuf, errCap, "private field")
+		writeVoiceText(out, cap, outLen, t)
+		return 0
 	}
 	st, known := s.voice().Style(id)
 	dict := s.e.VoiceDictionary()

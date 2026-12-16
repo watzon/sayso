@@ -26,6 +26,9 @@ extern "C" {
 
 /* Action text buffers must hold at least this many bytes. */
 #define SAYSO_TEXT_CAP 1024
+#define SAYSO_SWIPE_MAX_POINTS 512
+#define SAYSO_DICTATION_STANDARD 0
+#define SAYSO_DICTATION_RAMBLER 1
 
 /* An opaque engine handle; 0 is never a live engine. */
 typedef uintptr_t sayso_engine;
@@ -196,6 +199,11 @@ int32_t sayso_current_word(sayso_engine e, char *buf, int32_t cap);
  * time_ms is reserved. No allocation. */
 int32_t sayso_on_touch(sayso_engine e, float x, float y, int64_t time_ms, int32_t shifted,
                        sayso_touch_result *out);
+/* count triples (layout x, y, relative milliseconds), borrowed for this call.
+ * NONE rejects the swipe; otherwise suggestions are alternate words and
+ * immediate backspace removes the whole insertion. text: SAYSO_TEXT_CAP. */
+int32_t sayso_on_swipe(sayso_engine e, const float *trace, int32_t count, int32_t shifted,
+                       sayso_action *out, char *text, int32_t cap);
 /* A character that was not a tapped letter: space and marks end the word
  * (and may autocorrect it), an apostrophe joins it. text must hold
  * SAYSO_TEXT_CAP bytes. */
@@ -241,6 +249,13 @@ int32_t sayso_post_process_transcript(sayso_engine e, const char *raw, int32_t r
                                       const char *before, int32_t before_len,
                                       const char *after, int32_t after_len,
                                       char *out, int32_t cap);
+
+/* As above with an explicit SAYSO_DICTATION_* mode. The original entry
+ * point is always STANDARD. Both run locally, including Rambler cleanup. */
+int32_t sayso_post_process_mode(sayso_engine e, const char *raw, int32_t raw_len,
+                                const char *before, int32_t before_len,
+                                const char *after, int32_t after_len, int32_t mode,
+                                char *out, int32_t cap);
 
 /* The styles, built-in first: for each, id NUL name NUL prompt NUL then
  * '1' (built in) or '0' and NUL. Same size rule as sayso_list_words. */

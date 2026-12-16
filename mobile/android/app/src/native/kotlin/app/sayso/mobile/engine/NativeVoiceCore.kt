@@ -18,8 +18,8 @@ import android.util.Log
  */
 class NativeVoiceCore internal constructor(private val handle: Long) : VoiceCore {
 
-    override fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String): String {
-        val out = SaysoCore.postProcess(handle, raw.encodeToByteArray(), textBeforeCursor.encodeToByteArray(), textAfterCursor.encodeToByteArray())
+    override fun postProcess(raw: String, textBeforeCursor: String, textAfterCursor: String, mode: DictationMode): String {
+        val out = SaysoCore.postProcess(handle, raw.encodeToByteArray(), textBeforeCursor.encodeToByteArray(), textAfterCursor.encodeToByteArray(), mode.code)
         if (out == null) {
             Log.w(TAG, "postProcess: ${SaysoCore.lastError(handle)}")
             return raw.trim()

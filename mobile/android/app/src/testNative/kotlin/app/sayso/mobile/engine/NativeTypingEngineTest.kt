@@ -75,6 +75,29 @@ class NativeTypingEngineTest {
     }
 
     @Test
+    fun swipeUsesOnlyTheValidPrefixAndBackspaceUndoesTheWholeInsertion() {
+        val trace = FloatArray(512 * 3) { Float.NaN }
+        val word = "hello"
+        word.forEachIndexed { i, c ->
+            val k = layout.keys.first { it.code == c.code }
+            trace[3 * i] = k.centerX
+            trace[3 * i + 1] = k.centerY
+            trace[3 * i + 2] = 80f * i
+        }
+        type("say")
+        apply(engine.onSwipe(trace, word.length, false))
+        assertEquals("say hello", field.toString())
+        assertEquals("hello", engine.suggestions().first().text)
+        backspace()
+        assertEquals("say", field.toString())
+        for (count in listOf(-1, 0, 513, Int.MAX_VALUE)) {
+            assertEquals(CommitAction(0, ""), engine.onSwipe(trace, count, false))
+        }
+        assertTrue(SaysoCore.onSwipe(engine.handle, FloatArray(2), 3, false, IntArray(5), ByteArray(1024)) < 0)
+        assertTrue(SaysoCore.onSwipe(engine.handle, trace, 3, false, IntArray(1), ByteArray(1024)) < 0)
+    }
+
+    @Test
     fun touchesTypeLettersInTheirCase() {
         type("Hello")
         assertEquals("Hello", field.toString())

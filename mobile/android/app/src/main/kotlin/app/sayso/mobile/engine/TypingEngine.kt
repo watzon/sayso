@@ -32,6 +32,9 @@ interface TypingEngine {
      */
     fun onTouch(x: Float, y: Float, timeMs: Long, shifted: Boolean): Int
 
+    /** First [pointCount] x/y/relative-ms triples. An empty action rejects the gesture. */
+    fun onSwipe(trace: FloatArray, pointCount: Int, shifted: Boolean): CommitAction
+
     /**
      * Text that did not come from a letter touch and is not a space or
      * punctuation: digits, accents, apostrophes, emoji. Returns what to write,

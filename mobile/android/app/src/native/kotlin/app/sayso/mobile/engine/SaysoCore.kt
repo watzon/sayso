@@ -78,6 +78,7 @@ internal object SaysoCore {
     @JvmStatic external fun setContext(handle: Long, text: ByteArray): Int
 
     /** The letter typed, in its case, or 0 when the touch typed no letter (or failed). */
+    @JvmStatic external fun onSwipe(handle: Long, trace: FloatArray, count: Int, shifted: Boolean, action: IntArray, text: ByteArray): Int
     @JvmStatic external fun onTouch(handle: Long, x: Float, y: Float, timeMs: Long, shifted: Boolean): Int
 
     @JvmStatic external fun typeChar(handle: Long, codePoint: Int, action: IntArray, text: ByteArray): Int
@@ -115,7 +116,7 @@ internal object SaysoCore {
     // ---- Voice (see the Voice section of API.md) ----
 
     /** The text to insert for a transcript at the cursor, or null on an error. */
-    @JvmStatic external fun postProcess(handle: Long, raw: ByteArray, before: ByteArray, after: ByteArray): ByteArray?
+    @JvmStatic external fun postProcess(handle: Long, raw: ByteArray, before: ByteArray, after: ByteArray, mode: Int): ByteArray?
 
     /** id, name, prompt, "1"/"0" (built in) per style; the bytes the list needs, written to [out] only when they fit. */
     @JvmStatic external fun listStyles(handle: Long, out: ByteArray?): Int

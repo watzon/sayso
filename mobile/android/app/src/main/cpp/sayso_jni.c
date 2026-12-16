@@ -150,6 +150,21 @@ JNIEXPORT jint JNI_FN(onTouch)(JNIEnv *env, jclass cls, jlong h, jfloat x, jfloa
     return (r.flags & SAYSO_TOUCH_LETTER) ? r.code : 0;
 }
 
+JNIEXPORT jint JNI_FN(onSwipe)(JNIEnv *env, jclass cls, jlong h, jfloatArray trace, jint count, jboolean shifted,
+                              jintArray ints, jbyteArray text) {
+    (void)cls;
+    if (!trace || !ints || !text || count < 2 || count > SAYSO_SWIPE_MAX_POINTS ||
+        (*env)->GetArrayLength(env, trace) < 3 * count || (*env)->GetArrayLength(env, ints) < ACTION_INTS ||
+        (*env)->GetArrayLength(env, text) < SAYSO_TEXT_CAP) return SAYSO_ERR_ARG;
+    jfloat points[3 * SAYSO_SWIPE_MAX_POINTS];
+    (*env)->GetFloatArrayRegion(env, trace, 0, 3 * count, points);
+    if ((*env)->ExceptionCheck(env)) return SAYSO_ERR_ARG;
+    sayso_action a;
+    char buf[SAYSO_TEXT_CAP];
+    int32_t rc = sayso_on_swipe((sayso_engine)h, points, count, shifted ? 1 : 0, &a, buf, sizeof buf);
+    return action_out(env, rc, &a, buf, ints, text);
+}
+
 JNIEXPORT jint JNI_FN(typeChar)(JNIEnv *env, jclass cls, jlong h, jint cp, jintArray ints, jbyteArray text) {
     (void)cls;
     sayso_action a;
@@ -340,7 +355,7 @@ static jbyteArray new_bytes(JNIEnv *env, const char *p, jsize n) {
     return a;
 }
 
-JNIEXPORT jbyteArray JNI_FN(postProcess)(JNIEnv *env, jclass cls, jlong h, jbyteArray raw, jbyteArray before, jbyteArray after) {
+JNIEXPORT jbyteArray JNI_FN(postProcess)(JNIEnv *env, jclass cls, jlong h, jbyteArray raw, jbyteArray before, jbyteArray after, jint mode) {
     (void)cls;
     bytes r, b, a;
     if (!bytes_get(env, raw, &r)) return NULL;
@@ -356,10 +371,10 @@ JNIEXPORT jbyteArray JNI_FN(postProcess)(JNIEnv *env, jclass cls, jlong h, jbyte
     char stack[4096];
     char *buf = stack;
     int32_t cap = sizeof stack;
-    int32_t n = sayso_post_process_transcript((sayso_engine)h, (const char *)r.p, r.n, (const char *)b.p, b.n, (const char *)a.p, a.n, buf, cap);
+    int32_t n = sayso_post_process_mode((sayso_engine)h, (const char *)r.p, r.n, (const char *)b.p, b.n, (const char *)a.p, a.n, mode, buf, cap);
     if (n > cap && (buf = malloc(n)) != NULL) {
         cap = n;
-        n = sayso_post_process_transcript((sayso_engine)h, (const char *)r.p, r.n, (const char *)b.p, b.n, (const char *)a.p, a.n, buf, cap);
+        n = sayso_post_process_mode((sayso_engine)h, (const char *)r.p, r.n, (const char *)b.p, b.n, (const char *)a.p, a.n, mode, buf, cap);
     }
     bytes_release(env, &a);
     bytes_release(env, &b);

@@ -21,6 +21,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     private val word = StringBuilder()
     private var previousWord: String? = null
     private var lastAutocorrect: AppliedCorrection? = null
+    private var swipeLength = 0
     private val rejected = HashSet<String>()
 
     private val personal = LinkedHashSet<String>()
@@ -38,6 +39,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     }
 
     override fun setEditorFlags(flags: EditorFlags) {
+        swipeLength = 0
         this.flags = flags
     }
 
@@ -46,6 +48,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     }
 
     override fun setContext(textBeforeCursor: String) {
+        swipeLength = 0
         lastAutocorrect = null
         word.clear()
         var end = textBeforeCursor.length
@@ -60,6 +63,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     }
 
     override fun onTouch(x: Float, y: Float, timeMs: Long, shifted: Boolean): Int {
+        swipeLength = 0
         lastAutocorrect = null
         val key = layout.keys.minByOrNull { key ->
             val offset = learned[key.code] ?: Offset.ZERO
@@ -71,18 +75,56 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
         return key.code
     }
 
+    // Test builds resolve a sequence of key centers against the small local dictionary.
+    override fun onSwipe(trace: FloatArray, pointCount: Int, shifted: Boolean): CommitAction {
+        val none = CommitAction(0, "")
+        if (!flags.suggestionsAllowed || flags.privacy || pointCount !in 2..512 || trace.size < pointCount * 3) return none
+        val path = StringBuilder()
+        for (i in 0 until pointCount) {
+            val x = trace[i * 3]
+            val y = trace[i * 3 + 1]
+            val key = layout.keys.firstOrNull { x in it.left..it.right && y in it.top..it.bottom } ?: continue
+            val c = key.code.toChar()
+            if (c in 'a'..'z' && c != path.lastOrNull()) path.append(c)
+        }
+        if (path.length < 2) return none
+        val match = (personal + DICTIONARY).filter { candidate ->
+            val letters = candidate.lowercase().filter { it in 'a'..'z' }
+            var i = -1
+            letters.firstOrNull() == path.first() && letters.lastOrNull() == path.last() &&
+                letters.all { c ->
+                    if (path.getOrNull(i) != c) i = path.indexOf(c, i + 1)
+                    i >= 0
+                }
+        }.maxByOrNull { it.length } ?: return none
+        val prefix = if (word.isNotEmpty() || swipeLength > 0) " " else ""
+        val text = prefix + if (shifted) match.replaceFirstChar { it.uppercaseChar() } else match
+        word.clear()
+        lastAutocorrect = null
+        previousWord = match.lowercase()
+        swipeLength = text.length
+        return CommitAction(0, text)
+    }
+
     override fun onText(text: String): CommitAction {
+        swipeLength = 0
         lastAutocorrect = null
         if (text.all(::isWordChar)) word.append(text) else word.clear()
         return CommitAction(0, text)
     }
 
     override fun onBackspace(): CommitAction? {
+        if (swipeLength > 0) {
+            val n = swipeLength
+            swipeLength = 0
+            previousWord = null
+            return CommitAction(n, "")
+        }
         val last = lastAutocorrect
         lastAutocorrect = null
         if (last != null) {
             // Undo the autocorrect: the typed word comes back as the current word.
-            rejected += last.original.lowercase()
+            if (!flags.privacy) rejected += last.original.lowercase()
             word.clear()
             word.append(last.original)
             return CommitAction(last.corrected.length + last.separator.length, last.original)
@@ -92,6 +134,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     }
 
     override fun onSpaceOrPunct(char: Char): CommitAction {
+        swipeLength = 0
         val typed = word.toString()
         word.clear()
         lastAutocorrect = null
@@ -124,6 +167,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     }
 
     override fun pickSuggestion(index: Int): CommitAction {
+        swipeLength = 0
         val picked = suggestions().getOrNull(index) ?: return CommitAction(0, "")
         val typed = word.toString()
         val text = if (typed.isEmpty()) picked.text else matchCase(picked.text, typed)
@@ -136,7 +180,7 @@ class FakeTypingEngine(private val storage: File? = null) : TypingEngine {
     override fun revertLastAutocorrect(): CommitAction? {
         val last = lastAutocorrect ?: return null
         lastAutocorrect = null
-        rejected += last.original.lowercase()
+        if (!flags.privacy) rejected += last.original.lowercase()
         previousWord = last.original.lowercase()
         return CommitAction(last.corrected.length + last.separator.length, last.original + last.separator)
     }

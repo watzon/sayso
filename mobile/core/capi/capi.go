@@ -389,6 +389,24 @@ func actionArgs(s *session, out *C.sayso_action, text *C.char, cap C.int32_t) C.
 	return C.SAYSO_OK
 }
 
+//export sayso_on_swipe
+func sayso_on_swipe(h C.sayso_engine, trace *C.float, count, shifted C.int32_t, out *C.sayso_action, text *C.char, cap C.int32_t) C.int32_t {
+	s := acquire(h)
+	if s == nil {
+		return C.SAYSO_ERR_HANDLE
+	}
+	defer s.release()
+	if rc := actionArgs(s, out, text, cap); rc != C.SAYSO_OK {
+		return rc
+	}
+	if trace == nil || count < 2 || count > C.SAYSO_SWIPE_MAX_POINTS {
+		return s.fail(C.SAYSO_ERR_ARG, errors.New("bad swipe trace"))
+	}
+	points := unsafe.Slice((*float32)(unsafe.Pointer(trace)), 3*int(count))
+	writeAction(out, text, s.e.OnSwipe(points, shifted != 0))
+	return C.SAYSO_OK
+}
+
 //export sayso_type_char
 func sayso_type_char(h C.sayso_engine, cp C.int32_t, out *C.sayso_action, text *C.char, cap C.int32_t) C.int32_t {
 	s := acquire(h)
