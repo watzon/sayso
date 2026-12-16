@@ -50,11 +50,35 @@ class Keyboard(val mode: KeyboardMode, val width: Float, val height: Float, val 
     )
 }
 
+internal class AccentCells(key: Key, boardWidth: Float, density: Float) {
+    private val count = key.spec.longPress.size
+    private val inset = 7f * density
+    val cellWidth = minOf(39f * density, (boardWidth - 2 * inset) / count)
+    private val width = 2 * inset + count * cellWidth
+    // The first alternative follows the base letter; punctuation has no base cell.
+    private val anchor = if (key.spec.kind == KeyKind.LETTER) 1.5f else 0.5f
+    val left = (key.centerX - inset - anchor * cellWidth).coerceIn(0f, (boardWidth - width).coerceAtLeast(0f))
+    val right = left + width
+
+    fun center(index: Int) = left + inset + (index + 0.5f) * cellWidth
+    fun indexAt(x: Float) = ((x - left - inset) / cellWidth).toInt().coerceIn(0, count - 1)
+}
+
 object KeyboardLayouts {
     private val ACCENTS = mapOf(
-        'a' to "àáâäæãåā", 'c' to "çćč", 'e' to "èéêëēę", 'i' to "ìíîïī", 'l' to "ł", 'n' to "ñń",
+        'a' to "àáâäæãåā", 'c' to "çćč", 'e' to "éèêëēėę", 'i' to "ìíîïī", 'l' to "ł", 'n' to "ñń",
         'o' to "òóôöõøœō", 's' to "ßśš", 'u' to "ùúûüū", 'y' to "ýÿ", 'z' to "žźż",
     )
+
+    internal const val ROW_PITCH_DP = 56
+
+    // Cell widths include the gutter. Keep the action row centered as the viewport scales.
+    private val actionCells = intArrayOf(62, 37, 44, 151, 37, 58)
+
+    internal fun buildForView(mode: KeyboardMode, width: Float, density: Float, numberRowEnabled: Boolean): Keyboard {
+        val rows = rows(mode, numberRowEnabled)
+        return layout(mode, rows, width, rows.size * ROW_PITCH_DP * density, 5f * density, 8f * density, actionCells)
+    }
 
     fun rows(mode: KeyboardMode, numberRowEnabled: Boolean = false): List<List<KeySpec>> = when (mode) {
         KeyboardMode.LETTERS -> listOfNotNull(
@@ -83,16 +107,29 @@ object KeyboardLayouts {
      * widest row; shorter rows are centered.
      */
     fun build(mode: KeyboardMode, width: Float, height: Float, gapX: Float, gapY: Float, numberRowEnabled: Boolean = false): Keyboard {
-        val rows = rows(mode, numberRowEnabled)
+        return layout(mode, rows(mode, numberRowEnabled), width, height, gapX, gapY, null)
+    }
+
+    private fun layout(
+        mode: KeyboardMode, rows: List<List<KeySpec>>, width: Float, height: Float,
+        gapX: Float, gapY: Float, actions: IntArray?,
+    ): Keyboard {
         val units = rows.maxOf { row -> row.sumOf { it.width.toDouble() } }.toFloat()
         val unitWidth = width / units
         val rowHeight = height / rows.size
         val keys = ArrayList<Key>()
         rows.forEachIndexed { r, row ->
-            var x = (width - row.sumOf { it.width.toDouble() }.toFloat() * unitWidth) / 2f
+            fun cellWidth(index: Int): Float = when {
+                actions == null -> row[index].width * unitWidth
+                r == rows.lastIndex -> actions[index] * (width / 390f)
+                row[index].width == 1.5f -> 58 * (width / 390f)
+                else -> unitWidth
+            }
+            val rowWidth = row.indices.sumOf { cellWidth(it).toDouble() }.toFloat()
+            var x = (width - rowWidth) / 2f
             val top = r * rowHeight
-            for (spec in row) {
-                val w = spec.width * unitWidth
+            for ((index, spec) in row.withIndex()) {
+                val w = cellWidth(index)
                 keys += Key(spec, x + gapX / 2, top + gapY / 2, x + w - gapX / 2, top + rowHeight - gapY / 2)
                 x += w
             }
@@ -101,7 +138,7 @@ object KeyboardLayouts {
     }
 
     private fun letters(chars: String) = chars.map { c ->
-        KeySpec(c.code, c.toString(), KeyKind.LETTER, longPress = ACCENTS[c].orEmpty().map(Char::toString))
+        KeySpec(c.code, c.toString(), KeyKind.LETTER, longPress = ACCENTS[c]?.let { (c + it).map(Char::toString) }.orEmpty())
     }
 
     private fun chars(chars: String) = chars.map { c -> KeySpec(c.code, c.toString(), KeyKind.CHARACTER) }
@@ -110,8 +147,8 @@ object KeyboardLayouts {
 
     private fun bottomRow(modeKey: KeySpec) = listOf(
         modeKey,
-        KeySpec(KeyCodes.EMOJI, "emoji", KeyKind.EMOJI),
         KeySpec(','.code, ",", KeyKind.CHARACTER),
+        KeySpec(KeyCodes.EMOJI, "emoji", KeyKind.EMOJI),
         KeySpec(KeyCodes.SPACE, "space", KeyKind.SPACE, 4f),
         KeySpec('.'.code, ".", KeyKind.CHARACTER, longPress = listOf("?", "!", "'", "\"", "-", ":", ";")),
         KeySpec(KeyCodes.ENTER, "enter", KeyKind.ENTER, 1.5f),

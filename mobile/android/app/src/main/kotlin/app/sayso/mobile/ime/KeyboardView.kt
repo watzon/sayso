@@ -5,13 +5,18 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import androidx.core.graphics.withClip
+import androidx.core.graphics.withSave
+import app.sayso.mobile.R
 import app.sayso.mobile.engine.Diagnostics
+import app.sayso.mobile.keyboard.AccentCells
 import app.sayso.mobile.keyboard.Key
 import app.sayso.mobile.keyboard.KeyCodes
 import app.sayso.mobile.keyboard.KeyKind
@@ -22,6 +27,7 @@ import app.sayso.mobile.keyboard.Shift
 import app.sayso.mobile.keyboard.SwipeTrace
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 interface KeyboardActionListener {
     /** A letter key was tapped at the given point. The engine decides which letter it was. */
@@ -52,6 +58,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     var palette: KeyboardPalette = KeyboardPalette.LIGHT
         set(value) { field = value; invalidate() }
     var hapticsEnabled = true
+    var soundEnabled = false
     var shift: Shift = Shift.OFF
         set(value) { if (field != value) { field = value; invalidate() } }
     var enterLabel: String = "return"
@@ -68,6 +75,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         set(value) {
             if (field == value) return
             field = value
+            keyboard = null
             cancelAllTouches()
             requestLayout()
         }
@@ -76,6 +84,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         set(value) {
             if (field == value) return
             field = value
+            keyboard = null
             cancelAllTouches()
             requestLayout()
         }
@@ -83,22 +92,22 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     var keyboard: Keyboard? = null
         private set
 
-    private val rowHeight = dp(54f).toInt()
-    private val gapX = dp(6f)
-    private val gapY = dp(10f)
-    private val radius = dp(6f)
+    private val radius = dp(8f)
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.6f); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val letterFace = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val labelFace = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val letterFace = resources.getFont(R.font.instrumentsans_medium)
+    private val hintFace = resources.getFont(R.font.ibmplexmono_medium)
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f) }
     private val arrow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.5f); strokeCap = Paint.Cap.ROUND }
     private val rect = RectF()
     private val path = Path()
 
-    private val trail = Paint(stroke).apply { strokeWidth = dp(5f) }
+    private val trail = Paint(stroke)
+    private val trailMeasure = PathMeasure()
+    private val trailSegment = Path()
+    private val bubble = Paint(Paint.ANTI_ALIAS_FLAG).apply { setShadowLayer(dp(12f), 0f, dp(3f), 0x33000000) }
     private val trace = SwipeTrace()
     private val pointers = HashMap<Int, Pointer>()
 
@@ -107,7 +116,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     private inner class Pointer(val key: Key, val downX: Float, val downY: Float, val downTime: Long) {
         var phase = Phase.PRESSED
         var tracing = false
-        var accents: List<String> = emptyList()
+        lateinit var cells: AccentCells
         var accentIndex = 0
         var trackX = downX
         val longPress = Runnable { onLongPress(this) }
@@ -123,13 +132,13 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val rows = KeyboardLayouts.rows(mode, numberRowEnabled).size
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), rows * rowHeight + paddingBottom)
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dp(rows * KeyboardLayouts.ROW_PITCH_DP.toFloat()).roundToInt() + paddingBottom)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         if (width == 0 || (!changed && keyboard?.mode == mode)) return
         cancelAllTouches()
-        val built = KeyboardLayouts.build(mode, width.toFloat(), (height - paddingBottom).toFloat(), gapX, gapY, numberRowEnabled)
+        val built = KeyboardLayouts.buildForView(mode, width.toFloat(), density, numberRowEnabled)
         keyboard = built
         listener.onKeyboardLaidOut(built)
         invalidate()
@@ -145,7 +154,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
                 if (pointers.values.any { it.phase == Phase.SWIPING }) return true
                 // A new finger commits the held key first. Its callback may change the layout.
                 pointers.values.firstOrNull { it.phase == Phase.PRESSED }?.let { commit(it) }
-                if (board.mode != mode) return true
+                if (board !== keyboard) return true
                 val x = event.getX(index)
                 val y = event.getY(index)
                 val key = board.keyAt(x, y) ?: return true
@@ -173,6 +182,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     }
 
     private fun onDown(p: Pointer) {
+        if (soundEnabled) playSoundEffect(SoundEffectConstants.CLICK)
         if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         when (p.key.spec.kind) {
             KeyKind.SHIFT -> { listener.onSpecialKey(KeyCodes.SHIFT, p.downTime); p.phase = Phase.DONE }
@@ -219,9 +229,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
                 p.trackX = x
             }
             Phase.ACCENTS -> {
-                val popup = accentPopupRect(p)
-                val cell = popup.width() / p.accents.size
-                p.accentIndex = ((x - popup.left) / cell).toInt().coerceIn(0, p.accents.lastIndex)
+                p.accentIndex = p.cells.indexAt(x)
             }
             Phase.SWIPING, Phase.DONE -> Unit
         }
@@ -240,7 +248,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         when (p.phase) {
             Phase.PRESSED -> commit(p)
             Phase.SWIPING -> listener.onSwipe(trace.points, trace.count)
-            Phase.ACCENTS -> listener.onText(cased(p.accents[p.accentIndex]))
+            Phase.ACCENTS -> listener.onText(cased(p.key.spec.longPress[p.accentIndex]))
             else -> Unit
         }
         p.phase = Phase.DONE
@@ -268,8 +276,8 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         }
         if (hapticsEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         p.phase = Phase.ACCENTS
-        p.accents = p.key.spec.longPress
-        p.accentIndex = 0
+        p.cells = AccentCells(p.key, width.toFloat(), density)
+        p.accentIndex = p.cells.indexAt(p.downX)
         invalidateWithPopups()
     }
 
@@ -324,169 +332,206 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         }
         path.lineTo(points[end], points[end + 1])
         trail.color = palette.accent
-        trail.alpha = 200
-        canvas.withClip(0, 0, width, height) { drawPath(path, trail) }
+        trailMeasure.setPath(path, false)
+        val length = trailMeasure.length
+        canvas.withClip(0, 0, width, height) {
+            trail.strokeWidth = dp(6f)
+            trail.alpha = 115
+            drawPath(path, trail)
+            // Taper only the illuminated tip; the engine receives the unmodified trace.
+            val tip = minOf(length, dp(266f))
+            for (i in 1..8) {
+                trailSegment.rewind()
+                trailMeasure.getSegment(length - tip + tip * (i - 1) / 8, length - tip + tip * i / 8, trailSegment, true)
+                trail.strokeWidth = dp(i * 0.5f)
+                trail.alpha = 189
+                drawPath(trailSegment, trail)
+            }
+            fill.color = palette.accent
+            fill.alpha = 77
+            drawCircle(points[end], points[end + 1], dp(11f), fill)
+        }
     }
 
     private fun drawKey(canvas: Canvas, key: Key, pressed: Boolean) {
         val spec = key.spec
-        val accentKey = spec.kind == KeyKind.ENTER
-        val modifier = spec.kind !in PLAIN_KEYS && !accentKey
-        val face = when {
-            accentKey -> palette.accent
-            pressed -> palette.pressedKey
-            modifier -> palette.modifierKey
+        val accent = pressed || spec.kind == KeyKind.ENTER || (spec.kind == KeyKind.SHIFT && shift != Shift.OFF)
+        val digit = spec.kind == KeyKind.CHARACTER && spec.label.single().isDigit()
+        val ink = if (accent) palette.onAccent else palette.ink
+        rect.set(key.left, key.top, key.right, key.bottom)
+        fill.color = palette.keyShadow
+        rect.offset(0f, dp(1.5f))
+        canvas.drawRoundRect(rect, radius, radius, fill)
+        rect.offset(0f, -dp(1.5f))
+        fill.color = when {
+            accent -> palette.accent
+            digit || spec.kind !in PLAIN_KEYS -> palette.modifierKey
             else -> palette.key
         }
-        rect.set(key.left, key.top + dp(1.5f), key.right, key.bottom + dp(1.5f))
-        fill.color = palette.keyShadow
         canvas.drawRoundRect(rect, radius, radius, fill)
-        rect.set(key.left, key.top, key.right, key.bottom)
-        fill.color = face
-        canvas.drawRoundRect(rect, radius, radius, fill)
+        outline.color = palette.rule
+        outline.alpha = 64
+        outline.strokeWidth = dp(0.5f)
+        rect.inset(outline.strokeWidth / 2, outline.strokeWidth / 2)
+        canvas.drawRoundRect(rect, radius, radius, outline)
 
-        val ink = if (accentKey) palette.onAccent else palette.ink
+        val cx = key.centerX
+        val cy = key.centerY
         when (spec.kind) {
-            KeyKind.LETTER -> drawLabel(canvas, cased(spec.label), key.centerX, key.centerY, sp(22f), letterFace, ink)
-            KeyKind.CHARACTER -> drawLabel(canvas, spec.label, key.centerX, key.centerY, sp(20f), letterFace, ink)
-            KeyKind.SHIFT -> drawShift(canvas, key, ink)
-            KeyKind.BACKSPACE -> drawBackspace(canvas, key, ink)
-            KeyKind.EMOJI -> drawEmojiGlyph(canvas, key, ink)
-            KeyKind.SPACE -> drawLabel(canvas, "sayso", key.centerX, key.centerY, sp(13f), labelFace, palette.graphite)
-            KeyKind.ENTER -> if (enterLabel == "return") drawReturn(canvas, key, ink) else drawLabel(canvas, enterLabel, key.centerX, key.centerY, sp(14f), labelFace, ink)
-            else -> drawLabel(canvas, spec.label, key.centerX, key.centerY, sp(14f), labelFace, ink)
+            KeyKind.LETTER -> {
+                val hint = if (numberRowEnabled) -1 else "qwertyuiop".indexOf(spec.label)
+                if (hint >= 0) {
+                    drawLabel(canvas, DIGITS[hint], key.right - dp(7.5f), key.top + dp(8.5f), dp(10f),
+                        if (pressed) ink else palette.graphite, face = hintFace)
+                }
+                val size = if (shift == Shift.OFF) 22f else 20f
+                drawLabel(canvas, cased(spec.label), cx, if (hint >= 0) cy + dp(2.5f) else cy, sp(size), ink, key.width)
+            }
+            KeyKind.CHARACTER -> drawLabel(canvas, spec.label, cx, cy, sp(if (digit) 19f else 22f), ink, key.width)
+            KeyKind.SPACE -> drawLabel(canvas, "English", cx, cy, sp(15f), if (pressed) ink else palette.graphite, key.width)
+            KeyKind.SHIFT, KeyKind.BACKSPACE, KeyKind.EMOJI, KeyKind.ENTER -> drawIcon(canvas, key, ink)
+            else -> drawLabel(canvas, spec.label, cx, cy, sp(15f), ink, key.width)
         }
     }
 
-    private fun drawLabel(canvas: Canvas, label: String, cx: Float, cy: Float, size: Float, face: Typeface, color: Int) {
-        text.textSize = size
+    private fun drawLabel(
+        canvas: Canvas, label: String, cx: Float, cy: Float, size: Float, color: Int,
+        maxWidth: Float = Float.MAX_VALUE, face: Typeface = letterFace,
+    ) {
+        text.textSize = minOf(size, dp(34f))
         text.typeface = face
         text.color = color
+        val available = (maxWidth - dp(4f)).coerceAtLeast(1f)
+        val measured = text.measureText(label)
+        if (measured > available) text.textSize *= available / measured
         canvas.drawText(label, cx, cy - (text.ascent() + text.descent()) / 2f, text)
     }
 
-    private fun drawShift(canvas: Canvas, key: Key, color: Int) {
-        val s = dp(9f)
-        val cx = key.centerX
-        val cy = key.centerY - dp(1f)
-        path.reset()
-        path.moveTo(cx, cy - s)
-        path.lineTo(cx + s, cy)
-        path.lineTo(cx + s * 0.45f, cy)
-        path.lineTo(cx + s * 0.45f, cy + s * 0.8f)
-        path.lineTo(cx - s * 0.45f, cy + s * 0.8f)
-        path.lineTo(cx - s * 0.45f, cy)
-        path.lineTo(cx - s, cy)
-        path.close()
-        val filled = shift != Shift.OFF
-        if (filled) {
-            fill.color = color
-            canvas.drawPath(path, fill)
-        } else {
-            stroke.color = color
-            canvas.drawPath(path, stroke)
+    private fun drawIcon(canvas: Canvas, key: Key, color: Int) = canvas.withSave {
+        val size = when (key.spec.kind) {
+            KeyKind.SHIFT -> 23f
+            KeyKind.ENTER -> 24f
+            else -> 22f
         }
-        if (shift == Shift.LOCKED) {
-            stroke.color = color
-            canvas.drawLine(cx - s * 0.6f, cy + s * 1.25f, cx + s * 0.6f, cy + s * 1.25f, stroke)
+        val scale = dp(size) / 24f
+        translate(key.centerX, key.centerY)
+        scale(scale, scale)
+        translate(-12f, -12f)
+        stroke.color = color
+        path.rewind()
+        when (key.spec.kind) {
+            KeyKind.SHIFT -> {
+                val shoulder = if (shift == Shift.LOCKED) 11f else 12f
+                val base = if (shift == Shift.LOCKED) 17f else 20f
+                path.moveTo(3f, shoulder)
+                path.lineTo(12f, shoulder - 9f)
+                path.lineTo(21f, shoulder)
+                path.lineTo(16f, shoulder)
+                path.lineTo(16f, base)
+                path.lineTo(8f, base)
+                path.lineTo(8f, shoulder)
+                path.close()
+                if (shift != Shift.OFF) {
+                    fill.color = color
+                    drawPath(path, fill)
+                }
+                if (shift == Shift.LOCKED) drawLine(8f, 21f, 16f, 21f, stroke)
+            }
+            KeyKind.BACKSPACE -> {
+                path.moveTo(2f, 12f)
+                path.lineTo(8f, 4f)
+                path.lineTo(21f, 4f)
+                path.lineTo(21f, 20f)
+                path.lineTo(8f, 20f)
+                path.close()
+                drawLine(11f, 9f, 17f, 15f, stroke)
+                drawLine(17f, 9f, 11f, 15f, stroke)
+            }
+            KeyKind.EMOJI -> {
+                drawCircle(12f, 12f, 10f, stroke)
+                path.moveTo(8f, 14f)
+                path.quadTo(12f, 19f, 16f, 14f)
+                drawLine(9f, 9f, 9f, 10f, stroke)
+                drawLine(15f, 9f, 15f, 10f, stroke)
+            }
+            KeyKind.ENTER -> drawEnter(canvas)
+            else -> Unit
         }
+        drawPath(path, stroke)
     }
 
-    private fun drawBackspace(canvas: Canvas, key: Key, color: Int) {
-        val h = dp(8f)
-        val w = dp(11f)
-        val cx = key.centerX + dp(2f)
-        val cy = key.centerY
-        path.reset()
-        path.moveTo(cx - w - h * 0.8f, cy)
-        path.lineTo(cx - w, cy - h)
-        path.lineTo(cx + w, cy - h)
-        path.lineTo(cx + w, cy + h)
-        path.lineTo(cx - w, cy + h)
-        path.close()
-        stroke.color = color
-        canvas.drawPath(path, stroke)
-        val x = dp(3.5f)
-        canvas.drawLine(cx - x, cy - x, cx + x, cy + x, stroke)
-        canvas.drawLine(cx - x, cy + x, cx + x, cy - x, stroke)
-    }
-
-    private fun drawReturn(canvas: Canvas, key: Key, color: Int) {
-        val s = dp(8f)
-        val cx = key.centerX
-        val cy = key.centerY
-        stroke.color = color
-        path.reset()
-        path.moveTo(cx + s, cy - s)
-        path.lineTo(cx + s, cy + s * 0.3f)
-        path.lineTo(cx - s, cy + s * 0.3f)
-        canvas.drawPath(path, stroke)
-        canvas.drawLine(cx - s, cy + s * 0.3f, cx - s * 0.45f, cy - s * 0.25f, stroke)
-        canvas.drawLine(cx - s, cy + s * 0.3f, cx - s * 0.45f, cy + s * 0.85f, stroke)
-    }
-
-    private fun drawEmojiGlyph(canvas: Canvas, key: Key, color: Int) {
-        val r = dp(9f)
-        val cx = key.centerX
-        val cy = key.centerY
-        stroke.color = color
-        canvas.drawCircle(cx, cy, r, stroke)
-        fill.color = color
-        canvas.drawCircle(cx - r * 0.35f, cy - r * 0.25f, dp(1.2f), fill)
-        canvas.drawCircle(cx + r * 0.35f, cy - r * 0.25f, dp(1.2f), fill)
-        rect.set(cx - r * 0.5f, cy - r * 0.2f, cx + r * 0.5f, cy + r * 0.55f)
-        canvas.drawArc(rect, 20f, 140f, false, stroke)
-    }
-
-    private fun previewRect(key: Key): RectF {
-        val w = key.width + dp(12f)
-        val h = key.height * 1.1f
-        val left = (key.centerX - w / 2).coerceIn(0f, width - w)
-        return RectF(left, key.top - h - dp(4f), left + w, key.top - dp(4f))
+    private fun drawEnter(canvas: Canvas) {
+        when (enterLabel) {
+            "search" -> {
+                canvas.drawCircle(10f, 10f, 7f, stroke)
+                canvas.drawLine(15f, 15f, 21f, 21f, stroke)
+            }
+            "done" -> {
+                path.moveTo(4f, 12f)
+                path.lineTo(10f, 18f)
+                path.lineTo(20f, 6f)
+            }
+            "send" -> {
+                path.moveTo(3f, 4f)
+                path.lineTo(21f, 12f)
+                path.lineTo(3f, 20f)
+                path.lineTo(6f, 12f)
+                path.close()
+                canvas.drawLine(6f, 12f, 21f, 12f, stroke)
+            }
+            "go", "next", "back" -> {
+                if (enterLabel == "back") canvas.scale(-1f, 1f, 12f, 12f)
+                canvas.drawLine(4f, 12f, 18f, 12f, stroke)
+                path.moveTo(12f, 6f)
+                path.lineTo(18f, 12f)
+                path.lineTo(12f, 18f)
+                if (enterLabel != "go") canvas.drawLine(21f, 5f, 21f, 19f, stroke)
+            }
+            else -> {
+                path.moveTo(21f, 5f)
+                path.lineTo(21f, 14f)
+                path.lineTo(4f, 14f)
+                path.moveTo(9f, 9f)
+                path.lineTo(4f, 14f)
+                path.lineTo(9f, 19f)
+            }
+        }
     }
 
     private fun drawPreview(canvas: Canvas, key: Key) {
-        val r = previewRect(key)
-        drawBubble(canvas, r)
+        val w = minOf(dp(56f), width.toFloat())
+        val left = (key.centerX - w / 2).coerceIn(0f, width - w)
+        val bottom = key.top - dp(8f)
+        rect.set(left, bottom - dp(66f), left + w, bottom)
+        bubble.color = palette.accent
+        canvas.drawRoundRect(rect, dp(14f), dp(14f), bubble)
         val label = if (key.spec.kind == KeyKind.LETTER) cased(key.spec.label) else key.spec.label
-        drawLabel(canvas, label, r.centerX(), r.centerY(), sp(30f), letterFace, palette.ink)
-    }
-
-    private fun accentPopupRect(p: Pointer): RectF {
-        val cell = p.key.width + dp(4f)
-        val w = cell * p.accents.size
-        val h = p.key.height * 1.1f
-        val left = (p.key.left - dp(2f)).coerceIn(0f, (width - w).coerceAtLeast(0f))
-        return RectF(left, p.key.top - h - dp(4f), left + w, p.key.top - dp(4f))
+        drawLabel(canvas, label, rect.centerX(), rect.centerY(), sp(34f), palette.onAccent, w)
     }
 
     private fun drawAccents(canvas: Canvas, p: Pointer) {
-        val r = accentPopupRect(p)
-        drawBubble(canvas, r)
-        val cell = r.width() / p.accents.size
-        p.accents.forEachIndexed { i, accent ->
-            val cx = r.left + cell * (i + 0.5f)
+        val bottom = p.key.top - dp(9f)
+        val r = RectF(p.cells.left, bottom - dp(64f), p.cells.right, bottom)
+        bubble.color = palette.key
+        canvas.drawRoundRect(r, dp(16f), dp(16f), bubble)
+        r.inset(dp(7f), dp(7f))
+        val cell = p.cells.cellWidth
+        p.key.spec.longPress.forEachIndexed { i, accent ->
+            val cx = p.cells.center(i)
             var color = palette.ink
             if (i == p.accentIndex) {
                 fill.color = palette.accent
-                rect.set(r.left + cell * i + dp(3f), r.top + dp(3f), r.left + cell * (i + 1) - dp(3f), r.bottom - dp(3f))
-                canvas.drawRoundRect(rect, radius, radius, fill)
+                rect.set(cx - cell / 2, r.top, cx + cell / 2, r.bottom)
+                canvas.drawRoundRect(rect, dp(10f), dp(10f), fill)
                 color = palette.onAccent
             }
-            drawLabel(canvas, cased(accent), cx, r.centerY(), sp(24f), letterFace, color)
+            drawLabel(canvas, cased(accent), cx, r.centerY(), sp(25f), color, cell)
         }
-    }
-
-    private fun drawBubble(canvas: Canvas, r: RectF) {
-        fill.color = palette.keyShadow
-        rect.set(r.left, r.top + dp(2f), r.right, r.bottom + dp(2f))
-        canvas.drawRoundRect(rect, radius * 1.5f, radius * 1.5f, fill)
-        fill.color = palette.key
-        canvas.drawRoundRect(r, radius * 1.5f, radius * 1.5f, fill)
     }
 
     private fun drawDiagnostics(canvas: Canvas, d: Diagnostics) {
         val board = keyboard ?: return
+        outline.strokeWidth = dp(1f)
         outline.color = palette.accent
         outline.alpha = 150
         arrow.color = palette.danger
@@ -504,6 +549,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     private companion object {
         const val LONG_PRESS_MS = 400L
         const val REPEAT_INTERVAL_MS = 50L
+        val DIGITS = "1234567890".map(Char::toString)
         val PLAIN_KEYS = setOf(KeyKind.LETTER, KeyKind.CHARACTER, KeyKind.SPACE)
     }
 }
