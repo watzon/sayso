@@ -42,6 +42,8 @@ settings:
     smart_spacing_detail: "Adiciona um espaço quando o ditado ficaria colado à palavra anterior e omite o espaço depois antes de pontuação ou de um espaço."
     lowercase_mid_sentence: "Minúscula no meio da frase"
     lowercase_mid_sentence_detail: "Se o cursor estiver no meio de uma frase, seu ditado começa com letra minúscula. Nomes, siglas e palavras do Dicionário mantêm as maiúsculas. Desativado para alemão."
+    warn_before_app_switch: "Avisar antes de inserir em outro app"
+    warn_before_app_switch_detail: "Se você trocar de app durante o ditado, o texto fica retido até você voltar ou clicar em Inserir aqui."
     type_in_apps: "Digitar em vez de colar nestes apps"
     type_in_apps_detail: "Para apps que bloqueiam a colagem. Mais lento para textos longos."
     remove_app: "Remover %{name}"

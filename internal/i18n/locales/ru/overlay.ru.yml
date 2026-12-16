@@ -27,6 +27,7 @@ overlay:
     applying_style: "Применение стиля"
     inserting: "Вставка"
     transcribing: "Расшифровка"
+    awaiting_destination: "Приложение переключено"
   preview_loading: "Загрузка живого предпросмотра"
   inserted: "Вставлено"
   inserted_raw: "Вставлено без улучшения"
@@ -34,6 +35,7 @@ overlay:
   undo: "Вернуть"
   dismiss: "Закрыть"
   copy_text: "Скопировать текст"
+  insert_here: "Вставить сюда"
   to_dictate: "чтобы диктовать"
   error:
     cloud_provider_not_set_up: "Облачный провайдер этой модели не настроен."

@@ -27,6 +27,7 @@ overlay:
     applying_style: "جار تطبيق النمط"
     inserting: "جار الإدراج"
     transcribing: "جار التفريغ"
+    awaiting_destination: "تم تبديل التطبيق"
   preview_loading: "جار تحميل المعاينة المباشرة"
   inserted: "تم الإدراج"
   inserted_raw: "تم الإدراج دون تحسين"
@@ -34,6 +35,7 @@ overlay:
   undo: "تراجع"
   dismiss: "إغلاق"
   copy_text: "نسخ النص"
+  insert_here: "إدراج هنا"
   to_dictate: "للإملاء"
   error:
     cloud_provider_not_set_up: "لم يتم إعداد المزوّد السحابي لهذا النموذج."

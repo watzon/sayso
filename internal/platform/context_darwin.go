@@ -22,7 +22,12 @@ const axTimeoutSeconds = 0.25
 
 type macContext struct{}
 
-func (macContext) ActiveApp() (ActiveApp, error) {
+func (macContext) ActiveApp() (ActiveApp, error) { return frontApp(true) }
+
+// ForegroundApp skips the browser Accessibility query while watching app switches.
+func (macContext) ForegroundApp() (ActiveApp, error) { return frontApp(false) }
+
+func frontApp(withSite bool) (ActiveApp, error) {
 	if err := loadDarwin(); err != nil {
 		return ActiveApp{}, err
 	}
@@ -42,7 +47,7 @@ func (macContext) ActiveApp() (ActiveApp, error) {
 	if !found {
 		return ActiveApp{}, errors.New("no frontmost app")
 	}
-	if axIsProcessTrusted() {
+	if withSite && axIsProcessTrusted() {
 		if url := focusedWindowDocument(pid); url != "" {
 			app.Site = hostOf(url)
 		}

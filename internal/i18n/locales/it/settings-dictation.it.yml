@@ -42,6 +42,8 @@ settings:
     smart_spacing_detail: "Aggiunge uno spazio quando la dettatura si attaccherebbe alla parola precedente e omette lo spazio dopo davanti a punteggiatura o a uno spazio."
     lowercase_mid_sentence: "Minuscola a metà frase"
     lowercase_mid_sentence_detail: "Se il cursore è a metà di una frase, la tua dettatura inizia con la minuscola. Nomi, sigle e parole del Dizionario mantengono le maiuscole. Disattivato per il tedesco."
+    warn_before_app_switch: "Avvisa prima di inserire in un'altra app"
+    warn_before_app_switch_detail: "Se cambi app mentre detti, il testo rimane in attesa finché non torni indietro o fai clic su Inserisci qui."
     type_in_apps: "Digita invece di incollare in queste app"
     type_in_apps_detail: "Per le app che bloccano l'incolla. Più lento con testi lunghi."
     remove_app: "Rimuovi %{name}"

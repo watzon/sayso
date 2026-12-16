@@ -42,6 +42,8 @@ settings:
     smart_spacing_detail: "Fügt ein Leerzeichen ein, wenn dein Diktat am Wort davor kleben würde, und lässt das Leerzeichen danach vor Satzzeichen oder einem Leerzeichen weg."
     lowercase_mid_sentence: "Kleinschreibung mitten im Satz"
     lowercase_mid_sentence_detail: "Steht der Cursor mitten in einem Satz, beginnt dein Diktat mit einem Kleinbuchstaben. Namen, Abkürzungen und Wörter aus dem Wörterbuch behalten ihre Großbuchstaben. Für Deutsch aus."
+    warn_before_app_switch: "Vor dem Einfügen in einer anderen App warnen"
+    warn_before_app_switch_detail: "Wenn du beim Diktieren die App wechselst, wird der Text gehalten, bis du zurückwechselst oder auf „Hier einfügen“ klickst."
     type_in_apps: "In diesen Apps tippen statt einfügen"
     type_in_apps_detail: "Für Apps, die das Einfügen blockieren. Bei langem Text langsamer."
     remove_app: "%{name} entfernen"

@@ -42,6 +42,8 @@ settings:
     smart_spacing_detail: "Adds a space when your dictation would join the word before it, and leaves out the space after it before punctuation or a space."
     lowercase_mid_sentence: "Lowercase text that goes mid-sentence"
     lowercase_mid_sentence_detail: "When the cursor is in the middle of a sentence, the first letter of your dictation is lowercase. Names, acronyms, and Dictionary words keep their capitals. Off for German."
+    warn_before_app_switch: "Warn before inserting in another app"
+    warn_before_app_switch_detail: "If you switch apps while dictating, hold the text until you switch back or click Insert here."
     type_in_apps: "Type instead of paste in these apps"
     type_in_apps_detail: "For apps that block paste. Slower for long text."
     remove_app: "Remove %{name}"

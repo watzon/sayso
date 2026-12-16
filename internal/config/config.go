@@ -262,6 +262,7 @@ type Insertion struct {
 	// LowercaseMidSentence lowercases the first letter of a dictation that
 	// goes into the middle of a sentence (macOS).
 	LowercaseMidSentence bool
+	WarnBeforeAppSwitch  bool
 }
 
 // TextToInsert adds the trailing space when the text ends in a non-space.
@@ -701,6 +702,7 @@ func readInsertion(v any) (Insertion, error) {
 	r.boolean("smart_spacing", &i.SmartSpacing)
 	r.boolean("trailing_space", &i.TrailingSpace)
 	r.boolean("lowercase_mid_sentence", &i.LowercaseMidSentence)
+	r.boolean("warn_before_app_switch", &i.WarnBeforeAppSwitch)
 	return i, r.err
 }
 
@@ -994,7 +996,8 @@ func (c Config) ToTOML() string {
 		typeIn = []string{}
 	}
 	root.Set("insertion", newTable().Set("restore_clipboard", in.RestoreClipboard).Set("restore_delay_ms", in.RestoreDelayMs).
-		Set("type_in_apps", stringsToAny(typeIn)).Set("smart_spacing", in.SmartSpacing).Set("trailing_space", in.TrailingSpace).Set("lowercase_mid_sentence", in.LowercaseMidSentence))
+		Set("type_in_apps", stringsToAny(typeIn)).Set("smart_spacing", in.SmartSpacing).Set("trailing_space", in.TrailingSpace).
+		Set("lowercase_mid_sentence", in.LowercaseMidSentence).Set("warn_before_app_switch", in.WarnBeforeAppSwitch))
 
 	o := c.Overlay
 	root.Set("overlay", newTable().Set("style", string(o.Style)).Set("notch_on_other_displays", o.NotchOnOtherDisplays).

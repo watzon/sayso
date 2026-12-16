@@ -101,6 +101,7 @@ type Engine interface {
 // *dictation.Controller implements it.
 type Dictation interface {
 	Toggle()
+	ConfirmInsert(dictation.State)
 	Stop()
 	Cancel()
 	PushToTalkDown()
@@ -201,22 +202,22 @@ type App struct {
 	noticeAt   time.Time
 	incognito  bool
 
-	home  homeState
-	hist  historyState
-	dict  dictState
-	sty   stylesState
-	mdl   modelsState
-	set   settingsState
-	ov    overlayState
-	pop   popoverState
-	pick  pickerState
-	onb   onboardingState
-	news  whatsNewState
+	home          homeState
+	hist          historyState
+	dict          dictState
+	sty           stylesState
+	mdl           modelsState
+	set           settingsState
+	ov            overlayState
+	pop           popoverState
+	pick          pickerState
+	onb           onboardingState
+	news          whatsNewState
 	upd           updateState
 	asks          []*approvalAsk
 	hotkeysPaused bool
 	flash         string // a one-line notice under the page title
-	snap snapshot
+	snap          snapshot
 	// detectAI finds the AI tools of onboarding; nil looks on this computer.
 	detectAI func(enhance.LanguageModel) detected
 	// detectClaude finds the Claude CLI for Settings › Providers; nil looks
@@ -301,6 +302,9 @@ func (a *App) invalidate() {
 // trayIncognito is a shell whose tray icon dims while incognito is on.
 type trayIncognito interface{ SetTrayIncognito(on bool) }
 
+// trayMenuRefresher is a shell whose tray menu follows the interface language.
+type trayMenuRefresher interface{ RefreshTrayMenu() }
+
 // overlayInvalidator is a shell that can redraw the overlay alone.
 type overlayInvalidator interface{ InvalidateOverlay() }
 
@@ -345,6 +349,9 @@ func (a *App) SetLanguage(code string) {
 	a.cfg.General.Language = code
 	a.applyLocale()
 	a.saveConfig()
+	if t, ok := a.d.Shell.(trayMenuRefresher); ok {
+		t.RefreshTrayMenu()
+	}
 	a.invalidate()
 }
 
@@ -529,12 +536,27 @@ func (a *App) PasteLast() {
 	go ins.Insert(text, platform.InsertOptions{RestoreClipboard: a.cfg.Insertion.RestoreClipboard, FallbackToType: true})
 }
 
+// ConfirmInsert yields overlay focus back to the target app and inserts held text.
+func (a *App) ConfirmInsert() {
+	if s, ok := a.d.Shell.(interface{ YieldOverlayFocus() }); ok {
+		s.YieldOverlayFocus()
+	}
+	if a.d.Dictation != nil {
+		a.d.Dictation.ConfirmInsert(a.state)
+	}
+}
+
 // StateChanged implements dictation.Observer.
 func (a *App) StateChanged(s dictation.State) {
 	a.post(func() {
 		if s.Kind == dictation.StateRecording && a.state.Kind != dictation.StateRecording {
 			a.wave.reset()
 			a.committed, a.tentative = "", ""
+			a.PreloadAppIcons()
+		}
+		if s.Kind == dictation.StateProcessing && s.Stage == dictation.StageAwaitingDestination {
+			a.appIcon(s.OriginBundle)
+			a.appIcon(s.CurrentBundle)
 		}
 		if a.state.Kind == dictation.StateProcessing && s.Kind != dictation.StateProcessing {
 			a.dataChanged() // a new history entry

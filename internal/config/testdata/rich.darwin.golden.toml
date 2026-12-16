@@ -41,6 +41,7 @@ type_in_apps = [
 smart_spacing = true
 trailing_space = true
 lowercase_mid_sentence = true
+warn_before_app_switch = false
 
 [overlay]
 style = "pill"
