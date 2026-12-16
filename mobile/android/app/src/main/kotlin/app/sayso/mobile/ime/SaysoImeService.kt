@@ -135,7 +135,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         keyboardView = KeyboardView(this, this)
         strip = SuggestionStripView(this, onPick = ::pick, onRevert = ::revert, onMic = { voice.micTapped(flags, imeAction) })
         diagnosticsPanel = DiagnosticsPanelView(this)
-        val emojiStore = EmojiStore(this)
+        val emojiStore = EmojiStore(this) { flags.privacy }
         emojiPanel = EmojiPanelView(
             this,
             emojiStore,
@@ -456,7 +456,11 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         val coverStrip = show && voice.machine.state == VoiceState.Idle
         if (show) {
             val stripHeight = if (coverStrip) topRow.height else 0
-            emojiPanel.layoutParams = emojiPanel.layoutParams.apply { height = keyboardView.height + stripHeight }
+            // The panel needs space for its controls, heading and four rows of recents.
+            val panelHeight = (336 * resources.displayMetrics.density).toInt()
+            emojiPanel.layoutParams = emojiPanel.layoutParams.apply {
+                height = maxOf(keyboardView.height + stripHeight, panelHeight)
+            }
             emojiPanel.open()
         }
         topRow.visibility = if (coverStrip) View.GONE else View.VISIBLE

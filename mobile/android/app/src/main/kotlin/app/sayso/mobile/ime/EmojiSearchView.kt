@@ -65,6 +65,7 @@ class EmojiSearchView(
 
     init {
         orientation = VERTICAL
+        setPadding(0, 0, 0, dp(7f).toInt())
         addView(queryRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(59f).toInt()))
         results.setPadding(dp(12f).toInt(), 0, dp(12f).toInt(), 0)
         addView(results, LayoutParams(LayoutParams.MATCH_PARENT, dp(44f).toInt()))

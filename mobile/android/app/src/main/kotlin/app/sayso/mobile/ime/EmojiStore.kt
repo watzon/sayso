@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
  * The catalog loads once, off the main thread: checking about 3,500 glyphs
  * takes too long to do while the keyboard opens.
  */
-class EmojiStore(context: Context) {
+class EmojiStore(context: Context, private val isPrivate: () -> Boolean) {
     private val app = context.applicationContext
     private val prefs: SharedPreferences = app.getSharedPreferences("emoji", Context.MODE_PRIVATE)
 
@@ -35,11 +35,13 @@ class EmojiStore(context: Context) {
     }
 
     fun used(form: String) {
+        if (isPrivate()) return
         recents.add(form)
         prefs.edit { putString(RECENT, recents.encode()) }
     }
 
     fun chooseTone(emoji: Emoji, form: String) {
+        if (isPrivate()) return
         tones.choose(emoji, form)
         prefs.edit { putString(TONES, tones.encode()) }
     }
