@@ -130,6 +130,9 @@ const (
 	EvInsertFailed
 	// EvTick expires notices and enforces the maximum duration.
 	EvTick
+	// EvStop ends a recording from either trigger and never starts one, so a
+	// stop button pressed after the recording ended does nothing.
+	EvStop
 )
 
 // Event is an input of the machine.
@@ -233,7 +236,7 @@ func (m *Machine) Handle(e Event, nowMs uint64) []Effect {
 		m.start(TriggerToggle, nowMs, &fx)
 	case (s.Kind == StateIdle || s.Kind == StateShowing) && e.Kind == EvPushToTalkDown:
 		m.start(TriggerPushToTalk, nowMs, &fx)
-	case s.Kind == StateRecording && ((s.Trigger == TriggerToggle && e.Kind == EvToggle) || (s.Trigger == TriggerPushToTalk && e.Kind == EvPushToTalkUp)):
+	case s.Kind == StateRecording && (e.Kind == EvStop || (s.Trigger == TriggerToggle && e.Kind == EvToggle) || (s.Trigger == TriggerPushToTalk && e.Kind == EvPushToTalkUp)):
 		m.finish(s.Session, s.StartedMs, nowMs, &fx)
 	case s.Kind == StateRecording && e.Kind == EvCancel:
 		fx = append(fx, Effect{Kind: FxStopCapture, Session: s.Session})

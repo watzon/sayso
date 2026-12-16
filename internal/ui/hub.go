@@ -49,6 +49,9 @@ func (a *App) HubView(c *mu.Context) {
 }
 
 func (a *App) hubShortcuts(c *mu.Context) {
+	if a.set.recording != "" {
+		return
+	}
 	for i, pg := range Pages {
 		if c.Shortcut(mu.Cmd, mu.Key1+mu.Key(i)) {
 			a.SetPage(pg)
@@ -62,7 +65,7 @@ func (a *App) hubShortcuts(c *mu.Context) {
 		case a.Recording():
 			a.CancelDictation()
 		case a.sty.editing || a.sty.baseOpen:
-			a.sty.close()
+			a.closeStyleDrawer()
 		case a.inSettings:
 			a.CloseSettings()
 		}
@@ -71,12 +74,15 @@ func (a *App) hubShortcuts(c *mu.Context) {
 
 // underSheets paints the two sheets under the page; they are paint only,
 // as elements there would take the page's clicks. r is the content column
-// with its 10 px padding.
-func underSheets(p theme.Colors) func(*mu.Painter, mu.Rect) {
+// with its padding, and the page starts inset below its top. The sheets
+// start there too, so none peeks out above the page into the window
+// controls.
+func underSheets(p theme.Colors, inset float32) func(*mu.Painter, mu.Rect) {
 	back := theme.Over(p.Sheet, p.Ground, 0.45)
 	middle := theme.Over(p.Sheet, p.Ground, 0.25)
 	return func(pt *mu.Painter, r mu.Rect) {
-		top := r.Y + 10
+		top := r.Y + inset
+
 		for _, s := range []struct {
 			dy, right, bottom, left float32
 			fill                    mu.Color
@@ -91,7 +97,7 @@ func underSheets(p theme.Colors) func(*mu.Painter, mu.Rect) {
 // sheet is the page on its stack of paper.
 func (a *App) sheet(c *mu.Context, p theme.Colors) {
 	top := sheetTop(c)
-	mu.Box(c).Grow(1).Basis(0).Padding(top, 0, 10, 0).PaddingEnd(10).Draw(mirrored(rtl(c), underSheets(p))).Children(func() {
+	mu.Box(c).Grow(1).Basis(0).Padding(top, 0, 10, 0).PaddingEnd(10).Draw(mirrored(rtl(c), underSheets(p, top))).Children(func() {
 		page := sheetStack(mu.Column(c).Fill().Radius(sheetRadius).Clip(), p).Draw(a.grain(p, "sheet", sheetRadius)).
 			Role(mu.RoleMain).Label(a.routeName())
 		page.Children(func() {
@@ -287,12 +293,12 @@ func (a *App) sidebarFooter(c *mu.Context, p theme.Colors, rail bool) {
 				})
 			a.collapseBtn(c, p)
 		})
-		if a.updateOffered() && !rail {
-			label := i18n.T("update.slip_version", "version", a.upd.status.Version.String())
-			if a.button(c, p, "update.slip", label, bopt{size: sizeSmall, icon: "download"}) {
-				a.openUpdateWindow()
-			}
+		if rail {
+			mu.Row(c).Justify(mu.Center).Children(func() { a.updateSlip(c, p, true) })
+		} else {
+			a.updateSlip(c, p, false)
 		}
+
 		modes := []config.ThemeMode{config.ThemeSystem, config.ThemeLight, config.ThemeDark}
 		keys := []string{"theme.auto", "theme.light", "theme.dark"}
 		labels := []string{i18n.T("hub.sidebar.theme_auto"), i18n.T("hub.sidebar.theme_light"), i18n.T("hub.sidebar.theme_dark")}

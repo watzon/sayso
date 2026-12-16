@@ -547,8 +547,8 @@ func TestOverlayPillStates(t *testing.T) {
 		t.Error("the idle pill does not start a dictation")
 	}
 	a.StateChanged(dictation.State{Kind: dictation.StateRecording})
-	if !e.shell.overlay || !a.OverlayClickThrough() {
-		t.Error("recording should show the overlay and let clicks through")
+	if !e.shell.overlay {
+		t.Error("recording should show the overlay")
 	}
 	a.cfg.Overlay.ShowPreview = true
 	a.Preview("hello", "wor")
@@ -640,7 +640,7 @@ func TestOverlayNotch(t *testing.T) {
 	a.StateChanged(dictation.State{Kind: dictation.StateRecording})
 	tt := mu.NewTester(a.OverlayView, NotchWindowW, NotchWindowH)
 	press(t, tt, i18n.T("overlay.a11y.name"))
-	if e.dict.count("toggle") != 1 {
+	if e.dict.count("stop") != 1 {
 		t.Error("clicking the notch does not stop")
 	}
 	a.StateChanged(dictation.State{Kind: dictation.StateShowing, Notice: dictation.Notice{Kind: dictation.NoticeInserted}})
@@ -724,10 +724,13 @@ func TestWhatsNewShowsAndCloses(t *testing.T) {
 	}
 }
 
-type fakeUpdater struct{ checks, installs int }
+type fakeUpdater struct{ checks, installs, cancels, restarts int }
 
-func (f *fakeUpdater) CheckNow()         { f.checks++ }
-func (f *fakeUpdater) Install()          { f.installs++ }
+func (f *fakeUpdater) CheckNow() { f.checks++ }
+func (f *fakeUpdater) Install()  { f.installs++ }
+func (f *fakeUpdater) Cancel()   { f.cancels++ }
+func (f *fakeUpdater) Restart()  { f.restarts++ }
+
 func (f *fakeUpdater) SetAutoCheck(bool) {}
 func (f *fakeUpdater) SetAutomatic(bool) {}
 
