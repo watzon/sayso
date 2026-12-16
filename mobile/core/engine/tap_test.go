@@ -115,3 +115,20 @@ func TestPersonalPrediction(t *testing.T) {
 	}
 	t.Fatalf("missing personal next word: %v", s)
 }
+
+func TestPrivacyTransitionDropsCompositionAndUndo(t *testing.T) {
+	f := newField(t, "")
+	f.typeText("hello there ")
+	f.e.SetFlags(FlagPrivacy)
+	if f.e.histN != 0 || len(f.e.pending) != 0 {
+		t.Fatal("public history crossed into private field")
+	}
+	f.typeText("teh secret")
+	f.e.SetFlags(0)
+	if f.e.CurrentWord() != "" || len(f.e.before) != 0 || f.e.lastValid || f.e.histN != 0 || len(f.e.pending) != 0 {
+		t.Fatal("private composition crossed into public field")
+	}
+	if a := f.e.Backspace(); a.Kind != ActionNone {
+		t.Fatalf("stale undo: %+v", a)
+	}
+}

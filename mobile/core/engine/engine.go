@@ -230,10 +230,19 @@ func (e *Engine) applyOffsets() {
 func (e *Engine) SetFlags(f uint32) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	changed := (e.flags^f)&FlagPrivacy != 0
 	e.flags = f
 	e.learn.SetPrivacy(f&FlagPrivacy != 0)
-	if f&FlagPrivacy != 0 {
-		e.pending = nil
+	if changed {
+		// Never confirm a pending private tap or reopen a private word in a public field.
+		e.before, e.typed, e.word, e.pending = nil, nil, nil, nil
+		e.last, e.history, e.histN = commit{}, [historySize]commit{}, 0
+		e.lastValid, e.autoSpace, e.reopenedOK, e.edited = false, false, false, false
+		e.reopened = ""
+		e.lastDecision, e.lastTouch = decoder.Decision{}, TouchResult{}
+		e.sugs = [maxSuggestions]decoder.Suggestion{}
+		e.resetWord()
+		e.refreshContext()
 	}
 }
 
