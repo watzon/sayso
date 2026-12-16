@@ -35,6 +35,8 @@ func isWordChar(r rune) bool {
 func (e *Engine) TypeChar(r rune) Action {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.swipe = swipeCommit{}
+	e.nsugs = 0
 	if c, ok := e.isLayoutLetter(r); ok {
 		k, _ := e.synthTap(c)
 		e.addLetter(c, unicode.IsUpper(r), k, true)
@@ -321,6 +323,9 @@ func (e *Engine) confirmPending() {
 func (e *Engine) Backspace() Action {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.swipe.text != "" {
+		return e.undoSwipe()
+	}
 	if len(e.word) == 0 && e.lastValid && e.last.corrected {
 		return e.revert()
 	}
@@ -472,6 +477,9 @@ func (e *Engine) Suggestions(n int) []Suggestion {
 }
 
 func (e *Engine) suggestions(n int) []Suggestion {
+	if e.swipe.text != "" {
+		return e.swipeSuggestions(n)
+	}
 	if e.flags&FlagNoSuggest != 0 || e.raw || (len(e.word) == 0 && !e.predictions) {
 		e.nsugs = 0
 		return nil
@@ -540,10 +548,13 @@ func (e *Engine) sugText(s decoder.Suggestion) string {
 }
 
 // Pick writes suggestion i of the last Suggestions call, followed by a
-// space.
+// space. Swipe alternatives replace the swipe without a trailing space.
 func (e *Engine) Pick(i int) Action {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.swipe.text != "" {
+		return e.pickSwipe(i)
+	}
 	if i < 0 || i >= e.nsugs {
 		return Action{}
 	}
