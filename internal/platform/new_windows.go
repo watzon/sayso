@@ -16,5 +16,11 @@ func New() (*Services, error) {
 		Dock:        windowsDock{},
 		AppIcons:    noopAppIcons{},
 		Focus:       newWindowsFocus(),
+		Caret:       windowsCaret{},
 	}, nil
 }
+
+// Windows does not yet expose surrounding text to dictation.
+type windowsCaret struct{}
+
+func (windowsCaret) TextAroundCursor() (string, string, bool) { return "", "", false }

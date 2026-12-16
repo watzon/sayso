@@ -38,8 +38,9 @@ type_in_apps = [
     "com.a.b",
     "com.c.d",
 ]
-smart_spacing = false
+smart_spacing = true
 trailing_space = true
+lowercase_mid_sentence = true
 warn_before_app_switch = false
 
 [overlay]

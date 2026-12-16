@@ -140,6 +140,17 @@ type Inserter interface {
 	WriteClipboard(text string) error
 }
 
+// CaretReader reads, without changing anything, the text around the caret
+// in the focused text field.
+type CaretReader interface {
+	// TextAroundCursor is a few dozen characters before the caret, and the
+	// character after the selection that a paste replaces. "" is the start
+	// (before) or the end (after) of the field, or an after the app does
+	// not tell. ok is false when the text before is not known: no field, a
+	// secure field, or an app that does not tell.
+	TextAroundCursor() (before, after string, ok bool)
+}
+
 // ActiveApp describes the focused application and optional browser page host.
 type ActiveApp struct {
 	BundleID string
@@ -265,6 +276,9 @@ type Services struct {
 	// Focus follows the keyboard focus, for the overlay to show on the
 	// display the user types on; nil where it is not known.
 	Focus FocusTracker
+	// Caret reads the text before the caret, for the case of a dictation
+	// that goes mid-sentence; nil where it is not known.
+	Caret CaretReader
 }
 
 // AppIconSource renders the icon of an app.

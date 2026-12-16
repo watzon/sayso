@@ -62,6 +62,25 @@ func (i *fakeInserter) Insert(text string, _ platform.InsertOptions) platform.In
 	i.texts = append(i.texts, text)
 	return platform.InsertResult{Method: "pasted", ClipboardRestored: true, Backend: "fake"}
 }
+
+// fakeCaret knows the text around the caret once set.
+type fakeCaret struct {
+	mu            sync.Mutex
+	known         bool
+	before, after string
+}
+
+func (c *fakeCaret) set(before, after string) {
+	c.mu.Lock()
+	c.known, c.before, c.after = true, before, after
+	c.mu.Unlock()
+}
+func (c *fakeCaret) TextAroundCursor() (string, string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.before, c.after, c.known
+}
+
 func (i *fakeInserter) ReadClipboard() (string, error) { return "", nil }
 func (i *fakeInserter) WriteClipboard(string) error    { return nil }
 
@@ -138,9 +157,10 @@ func (fakeContext) ActiveApp() (platform.ActiveApp, error) {
 }
 
 type fakeEngine struct {
-	mu   sync.Mutex
-	text string
-	err  error
+	language string
+	mu       sync.Mutex
+	text     string
+	err      error
 }
 
 func (e *fakeEngine) Status(string) engine.ModelStatus {
@@ -153,7 +173,7 @@ func (e *fakeEngine) Load(string) error { return nil }
 func (e *fakeEngine) Transcribe(s []float32, o SessionOptions) (Transcript, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return Transcript{Text: e.text, Model: o.FinalModel, ElapsedMs: 12}, e.err
+	return Transcript{Text: e.text, Language: e.language, Model: o.FinalModel, ElapsedMs: 12}, e.err
 }
 func (e *fakeEngine) PreviewReady(string) bool                 { return false }
 func (e *fakeEngine) StartStream(uint64, SessionOptions) error { return nil }
@@ -262,6 +282,7 @@ type rig struct {
 	c       *Controller
 	audio   *fakeAudio
 	ins     *fakeInserter
+	caret   *fakeCaret
 	sounds  *fakeSounds
 	media   *fakeMedia
 	hot     *fakeHotkeys
@@ -292,12 +313,12 @@ func newRig(t *testing.T, edit func(*config.Config)) *rig {
 	if edit != nil {
 		edit(&cfg)
 	}
-	r := &rig{audio: &fakeAudio{}, ins: &fakeInserter{}, sounds: &fakeSounds{}, media: &fakeMedia{}, hot: &fakeHotkeys{}, eng: &fakeEngine{text: " hello world period "}, history: &fakeHistory{saved: make(chan struct{}, 4)}, host: &fakeHost{gate: bridge.NewDictationGate()}, obs: &states{}, cfg: &cfg}
+	r := &rig{audio: &fakeAudio{}, ins: &fakeInserter{}, caret: &fakeCaret{}, sounds: &fakeSounds{}, media: &fakeMedia{}, hot: &fakeHotkeys{}, eng: &fakeEngine{text: " hello world period "}, history: &fakeHistory{saved: make(chan struct{}, 4)}, host: &fakeHost{gate: bridge.NewDictationGate()}, obs: &states{}, cfg: &cfg}
 	r.obs.h, r.obs.history = r.history, make(chan int, 4)
 	timing := DefaultTiming()
 	timing.MinDurationMs = 0
 	r.c = New(Deps{
-		Platform: platform.Services{Audio: r.audio, Inserter: r.ins, Sounds: r.sounds, Media: r.media, Hotkeys: r.hot, Context: fakeContext{}},
+		Platform: platform.Services{Audio: r.audio, Inserter: r.ins, Caret: r.caret, Sounds: r.sounds, Media: r.media, Hotkeys: r.hot, Context: fakeContext{}},
 		Engine:   r.eng,
 		History:  r.history,
 		Host:     r.host,
@@ -808,6 +829,50 @@ func TestStopAndCancelShowBeforeTheMicrophoneCloses(t *testing.T) {
 	}
 }
 
+// A dictation that goes mid-sentence starts lowercase and gets the spaces
+// it needs, and history, Paste Last and the apps get the text that went in.
+func TestADictationMidSentenceFitsTheText(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		edit         func(*config.Config)
+		after        string
+		want, pasted string
+	}{
+		{name: "on", after: "?", want: "and World.", pasted: " and World."},
+		{name: "at the end", want: "and World.", pasted: " and World. "},
+		{name: "case off", edit: func(c *config.Config) { c.Insertion.LowercaseMidSentence = false }, after: "?", want: "And World.", pasted: " And World."},
+		{name: "spacing off", edit: func(c *config.Config) { c.Insertion.SmartSpacing = false }, after: "?", want: "and World.", pasted: "and World. "},
+		{name: "German", edit: func(c *config.Config) { c.Dictation.Language = "de" }, after: "?", want: "And World.", pasted: " And World."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, tc.edit)
+			r.eng.text = " And world period "
+			r.caret.set("Bread, butter", tc.after)
+			r.c.Toggle()
+			r.obs.waitFor(t, "recording")
+			r.audio.speak(16000)
+			r.c.Toggle()
+			r.obs.waitFor(t, "done")
+			<-r.history.saved
+			r.ins.mu.Lock()
+			inserted := strings.Join(r.ins.texts, "|")
+			r.ins.mu.Unlock()
+			if inserted != tc.pasted {
+				t.Fatalf("pasted %q, want %q", inserted, tc.pasted)
+			}
+			r.history.mu.Lock()
+			final := r.history.entries[0].FinalText
+			r.history.mu.Unlock()
+			r.host.mu.Lock()
+			done := r.host.done[0].Text
+			r.host.mu.Unlock()
+			if final != tc.want || done != tc.want || r.c.LastText() != tc.want {
+				t.Fatalf("history %q, apps %q, last %q", final, done, r.c.LastText())
+			}
+		})
+	}
+}
+
 type switchableContext struct {
 	mu  sync.Mutex
 	app platform.ActiveApp
@@ -911,5 +976,63 @@ func TestWarnBeforeAppSwitchAutoInsertsOnReturnToOrigin(t *testing.T) {
 	r.obs.waitFor(t, "done")
 	if len(r.ins.texts) != 1 {
 		t.Fatalf("expected 1 insertion after returning to origin, got %d", len(r.ins.texts))
+	}
+}
+
+type casingStyle string
+
+func (s casingStyle) Run(j StyleJob) enhance.PipelineOutput {
+	return enhance.PipelineOutput{Text: string(s), Enhance: store.EnhanceOutcome{Result: store.EnhanceApplied}}
+}
+
+func TestMidSentenceInsertion(t *testing.T) {
+	for _, tc := range []struct {
+		name, requested, detected, text, want string
+		vocabulary                            []string
+		style, output                         string
+	}{
+		{name: "vocabulary", text: "Kubernetes runs", vocabulary: []string{"Kubernetes"}, want: "Kubernetes runs"},
+		{name: "not a Dictionary word", text: "Going home", vocabulary: []string{"Go"}, want: "going home"},
+		{name: "replacement", text: "world news", want: "World news"},
+		{name: "unlisted name", text: "John said", want: "john said"},
+		{name: "auto German", requested: "auto", detected: "de", text: "Hund", want: "Hund"},
+		{name: "auto Luxembourgish", requested: "auto", detected: "lb", text: "Hond", want: "Hond"},
+		{name: "empty request", detected: "de-AT", text: "Hund", want: "Hund"},
+		{name: "auto English", requested: "auto", detected: "en", text: "Dog", want: "dog"},
+		{name: "explicit wins", requested: "en", detected: "de", text: "Dog", want: "dog"},
+		{name: "rewrite", style: "clean", text: "Hello", output: "Welcome back", want: "Welcome back"},
+		{name: "passthrough", style: "clean", text: "Hello", output: "Hello", want: "hello"},
+		{name: "raw", style: "raw", text: "Hello", want: "hello"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, func(c *config.Config) {
+				c.Dictation.Language = tc.requested
+				if tc.style != "" {
+					c.AI.Enabled = true
+					c.AI.ActiveStyle = tc.style
+					model, id := "gpt-x", "p"
+					c.AI.Providers = []config.Provider{{ID: id, Kind: config.KindOpenAICompatible, Model: &model}}
+					c.AI.DefaultProvider = &id
+				}
+			})
+			if tc.style != "" {
+				lib := enhance.LoadStyles(filepath.Join(t.TempDir(), "styles"))
+				r.c.d.Styles = func() *enhance.StyleLibrary { return lib }
+				r.c.d.Styler = casingStyle(tc.output)
+			}
+			r.c.d.Vocabulary = func() []string { return tc.vocabulary }
+			r.eng.text, r.eng.language = tc.text, tc.detected
+			r.caret.set("before", "?")
+			r.c.Toggle()
+			r.obs.waitFor(t, "recording")
+			r.audio.speak(16000)
+			r.c.Toggle()
+			r.obs.waitFor(t, "done")
+			r.ins.mu.Lock()
+			defer r.ins.mu.Unlock()
+			if got := strings.Join(r.ins.texts, "|"); got != " "+tc.want {
+				t.Fatalf("inserted %q, want %q", got, " "+tc.want)
+			}
+		})
 	}
 }

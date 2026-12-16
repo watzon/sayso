@@ -73,6 +73,7 @@ type SessionOptions struct {
 
 // Transcript is the text of a final pass.
 type Transcript struct {
+	Language  string // Detected language, if reported by the engine.
 	Text      string
 	Model     models.ModelID
 	ElapsedMs uint64
@@ -189,6 +190,9 @@ type session struct {
 	durationMs   uint64
 	transcript   *string
 	transcribeMs uint64
+	language     string
+	vocabulary   []string
+	styleRewrote bool
 	model        models.ModelID
 	replacements []store.AppliedReplacement
 	styleID      string
@@ -960,6 +964,11 @@ func (c *Controller) transcribe(id SessionID) {
 			s.transcript = &raw
 			s.transcribeMs = p.transcript.ElapsedMs
 			s.model = p.transcript.Model
+			s.language = opts.Language
+			if s.language == "" || s.language == enhance.AutoLanguage {
+				s.language = p.transcript.Language
+			}
+			s.vocabulary = opts.Vocabulary
 			s.replacements = applied
 			timings.LivePreview = s.diagnostics.Transcribe.LivePreview
 			s.diagnostics.Transcribe = timings
@@ -1081,6 +1090,7 @@ func (c *Controller) applyStyle(id SessionID, text string) {
 			ev := Event{Text: out.Text, HasEnhanceErr: out.EnhanceError != nil, EnhanceError: enhanceErr}
 			if applied {
 				ev.StyleName = name
+				s.styleRewrote = out.Text != text
 			}
 			c.readyToInsert(id, ev)
 		})
@@ -1203,14 +1213,41 @@ func (c *Controller) insert(id SessionID, text string) {
 	s := c.session(id)
 	cfg := c.config()
 	typed := s.app != nil && slices.Contains(cfg.Insertion.TypeInApps, s.app.BundleID)
-	s.finalText = &text
-	c.stateMu.Lock()
-	c.last = text
-	c.stateMu.Unlock()
-	toInsert := cfg.Insertion.TextToInsert(text)
+	c.setFinalText(s, text)
 	opts := platform.InsertOptions{RestoreClipboard: cfg.Insertion.RestoreClipboard, RestoreDelay: time.Duration(cfg.Insertion.RestoreDelayMs) * time.Millisecond, FallbackToType: typed}
 	inserter := c.d.Platform.Inserter
+	caret := c.d.Platform.Caret
+	matchCase := cfg.Insertion.LowercaseMidSentence && !s.styleRewrote && !capitalizesNouns(s.language)
+	smartSpacing := cfg.Insertion.SmartSpacing
+	if !matchCase && !smartSpacing {
+		caret = nil
+	}
+	var keep []string
+	if caret != nil && matchCase {
+		keep = slices.Clone(s.vocabulary)
+		for _, r := range s.replacements {
+			keep = append(keep, r.To)
+		}
+	}
 	go func() {
+		// The caret is read just before the paste, off the controller's
+		// goroutine: an app may take up to its Accessibility timeout.
+		final := text
+		toInsert := ""
+		spaced := false
+		if caret != nil {
+			if before, after, ok := caret.TextAroundCursor(); ok {
+				if matchCase {
+					final = MidSentenceCase(text, before, keep)
+				}
+				if smartSpacing {
+					toInsert, spaced = FitSpacing(final, before, after, cfg.Insertion.TrailingSpace), true
+				}
+			}
+		}
+		if !spaced {
+			toInsert = cfg.Insertion.TextToInsert(final)
+		}
 		started := time.Now()
 		var r platform.InsertResult
 		if inserter == nil {
@@ -1233,6 +1270,10 @@ func (c *Controller) insert(id SessionID, text string) {
 		}
 		c.do(func() {
 			s := c.session(id)
+			if final != text {
+				// History, Paste Last and the apps get the text that went in.
+				c.setFinalText(s, final)
+			}
 			s.diagnostics.Insert = &timings
 			if r.Err != nil || r.Method == "failed" || r.Method == "not_inserted" {
 				reason := "the text could not be inserted"
@@ -1240,7 +1281,7 @@ func (c *Controller) insert(id SessionID, text string) {
 					reason = r.Err.Error()
 				}
 				s.insert = &store.InsertOutcome{Result: store.InsertFailed, Reason: reason}
-				c.dispatch(Event{Kind: EvInsertFailed, Session: id, Text: text, Reason: reason})
+				c.dispatch(Event{Kind: EvInsertFailed, Session: id, Text: final, Reason: reason})
 				return
 			}
 			if r.Method == "typed" {
@@ -1257,6 +1298,14 @@ func (c *Controller) insert(id SessionID, text string) {
 			c.dispatch(Event{Kind: EvInserted, Session: id})
 		})
 	}()
+}
+
+// setFinalText sets the text of the dictation and of Paste Last.
+func (c *Controller) setFinalText(s *session, text string) {
+	s.finalText = &text
+	c.stateMu.Lock()
+	c.last = text
+	c.stateMu.Unlock()
 }
 
 // tellApps sends dictation_done to the apps that observe dictation.
