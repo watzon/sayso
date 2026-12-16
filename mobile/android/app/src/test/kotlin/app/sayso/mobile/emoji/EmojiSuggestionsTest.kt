@@ -12,7 +12,8 @@ class EmojiSuggestionsTest {
 
     @Test fun matchesWholeWordsAndExplicitPluralsBeforeAndAfterSpace() {
         val cases = mapOf("FiRe" to "🔥", "dogs" to "🐶", "hearts" to "❤️", "pizzas" to "🍕",
-            "tacos" to "🌮", "stars" to "⭐", "100" to "💯", "lol" to "😂", "happy" to "😊")
+            "tacos" to "🌮", "stars" to "⭐", "100" to "💯", "lol" to "😂", "happy" to "😊",
+            "no" to "👎", "go" to "🚦", "up" to "☝️", "down" to "👇", "hi" to "👋")
         cases.forEach { (word, emoji) ->
             assertEquals(emoji, matcher.match("I like $word", emptyList(), tones))
             assertEquals(emoji, matcher.match("$word ", emptyList(), tones))
@@ -21,7 +22,7 @@ class EmojiSuggestionsTest {
 
     @Test fun rejectsFunctionWordsPrefixesAndNextWordPredictions() {
         val candidate = Suggestion("fire", 0f, true)
-        for (word in "a the in is to it on of and or for be at by as we he she do my so if me his her this that then fir firewood misfire".split(' ')) {
+        for (word in "a the in is to it on of and or for be at by as we he she do my so if me his her this that then not now good going update download high fir firewood misfire".split(' ')) {
             assertNull(word, matcher.match(word, listOf(candidate), tones))
         }
         assertNull(matcher.match("fire  ", listOf(candidate), tones))
