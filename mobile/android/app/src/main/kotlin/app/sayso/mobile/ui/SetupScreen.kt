@@ -10,7 +10,16 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,15 +28,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,8 +49,8 @@ fun SetupScreen(
     onSwitchKeyboard: () -> Unit,
     telemetry: Boolean,
     onTelemetry: (Boolean) -> Unit,
+    playground: TextFieldState,
 ) {
-    var playground by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     var micGranted by remember { mutableStateOf(hasMic(context)) }
     // Survives rotation, not process death: after a restart one more tap asks Android again,
@@ -65,96 +67,72 @@ fun SetupScreen(
         micRationale = context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true
     }
     val mic = micStep(micGranted, micAsked, micRationale)
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Sayso Keyboard", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Set it up in four steps.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Step(
-            number = 1,
-            title = "Enable Sayso Keyboard",
-            body = "Turn on Sayso Keyboard in the system list of keyboards. Android warns that a keyboard can read what you type; Sayso keeps it on this phone.",
-            done = status.enabled,
-            action = "Open keyboard settings",
-            onAction = onEnableKeyboard,
-        )
-        Step(
-            number = 2,
-            title = "Switch to Sayso",
-            body = "Choose Sayso Keyboard as the keyboard you type with.",
-            done = status.selected,
-            action = "Choose keyboard",
-            onAction = onSwitchKeyboard,
-            enabled = status.enabled,
-        )
-        Step(
-            number = 3,
-            title = "Allow the microphone",
-            body = when (mic) {
-                MicStep.BLOCKED -> "Microphone access is turned off for Sayso. Open its app settings, choose Permissions, and allow the microphone."
-                else -> "Sayso needs the microphone for voice dictation from the keyboard. Speech is recognized on this phone unless you turn on a cloud engine."
-            },
-            done = mic == MicStep.GRANTED,
-            action = if (mic == MicStep.BLOCKED) "Open app settings" else "Allow microphone",
-            onAction = {
-                if (mic == MicStep.BLOCKED) {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-                    )
-                } else {
-                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    val completed = listOf(status.enabled, status.selected, micGranted).count { it }
+    Page("Set up Sayso") {
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("$completed of 3 steps complete", Modifier.weight(1f), style = typography.labelLarge, color = colors.onSurfaceVariant)
+            Box(Modifier.size(112.dp, 6.dp).background(colors.outlineVariant, CircleShape)) {
+                Spacer(Modifier.fillMaxWidth(completed / 3f).height(6.dp).background(colors.primary, CircleShape))
+            }
+        }
+        Gap(16)
+        Step(1, "Enable keyboard", status.enabled, "Enable", onEnableKeyboard)
+        Step(2, "Switch to Sayso", status.selected, "Switch", onSwitchKeyboard, enabled = status.enabled)
+        Step(3, "Allow microphone", micGranted, if (mic == MicStep.BLOCKED) "Settings" else "Allow", {
+            if (mic == MicStep.BLOCKED) {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            } else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        })
+        Gap(3)
+        Hint(when {
+            mic == MicStep.BLOCKED -> "Open Settings, choose Permissions, and allow microphone access for dictation."
+            !status.enabled -> "Turn on Sayso Keyboard in Android’s keyboard settings. Only dictation needs the microphone."
+            !status.selected -> "Choose Sayso Keyboard in the keyboard picker to start typing."
+            micGranted -> "You’re ready to type, swipe and dictate with Sayso."
+            else -> "Only dictation needs the microphone. You can already type and swipe."
+        })
+        Gap(39)
+        Heading("Try the keyboard")
+        Gap(15)
+        var focused by remember { mutableStateOf(false) }
+        val shape = RoundedCornerShape(14.dp)
+        val style = typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 23.sp, color = colors.onSurface)
+        BasicTextField(
+            state = playground,
+            textStyle = style,
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                .background(colors.surfaceContainerLow, shape)
+                .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.onSurfaceVariant, shape),
+            decorator = { field ->
+                Box(Modifier.fillMaxWidth().heightIn(min = 112.dp).padding(16.dp)) {
+                    if (playground.text.isEmpty()) Text("Type or swipe here", style = style, color = colors.onSurfaceVariant)
+                    field()
                 }
             },
         )
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-            Column(Modifier.padding(16.dp)) { TelemetryToggle(telemetry, onTelemetry) }
+        Gap(10)
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconPath(Glyph.Mic, 19)
+            Spacer(Modifier.width(8.dp))
+            Hint(if (micGranted) "Tap the mic on the keyboard to dictate." else "Allow mic access to try dictation.")
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StepTitle(4, "Typing playground", done = false)
-                OutlinedTextField(
-                    value = playground,
-                    onValueChange = { playground = it },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
-                    placeholder = { Text("Type here to try the keyboard") },
-                )
-            }
-        }
+        Gap(32)
+        TelemetryToggle(telemetry, onTelemetry)
     }
 }
 
 @Composable
-private fun Step(number: Int, title: String, body: String, done: Boolean, action: String, onAction: () -> Unit, enabled: Boolean = true) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            StepTitle(number, title, done)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!done) Button(onClick = onAction, enabled = enabled) { Text(action) }
-        }
-    }
-}
-
-@Composable
-private fun StepTitle(number: Int, title: String, done: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            shape = CircleShape,
-            color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = if (done) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(28.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (done) "✓" else number.toString(), style = MaterialTheme.typography.labelLarge)
+private fun Step(number: Int, title: String, done: Boolean, action: String, onAction: () -> Unit, enabled: Boolean = true) {
+    RuleRow(64) {
+        if (done) CheckMark(true) else {
+            Box(Modifier.size(24.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Text(number.toString(), color = colors.primary, style = typography.labelLarge)
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        if (done) Text("Done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), style = typography.titleMedium)
+        if (done) Hint("Done") else Button(onClick = onAction, enabled = enabled,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text(action) }
     }
 }
 

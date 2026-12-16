@@ -16,10 +16,13 @@ import androidx.compose.runtime.mutableStateOf
 import app.sayso.mobile.engine.SaysoEngine
 import app.sayso.mobile.settings.KeyboardSettingsStore
 import app.sayso.mobile.telemetry.Telemetry
+import app.sayso.mobile.ui.AppTab
 import app.sayso.mobile.ui.KeyboardStatus
+import app.sayso.mobile.ui.toolbarTab
 import app.sayso.mobile.ui.SaysoApp
 
 class MainActivity : ComponentActivity() {
+    private val requestedTab = mutableStateOf<AppTab?>(null)
     private val status = mutableStateOf(KeyboardStatus(enabled = false, selected = false))
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -34,20 +37,32 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store = KeyboardSettingsStore(this)
         val engine = SaysoEngine.get(this)
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             SaysoApp(
                 status = status.value,
+                requestedTab = requestedTab.value,
+                onTabConsumed = { requestedTab.value = null },
                 store = store,
                 engine = engine,
                 onEnableKeyboard = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                 onSwitchKeyboard = { getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
             )
         }
-        if (savedInstanceState == null) requestMicIfAsked(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        val tab = toolbarTab(intent.getStringExtra(EXTRA_DESTINATION))
+            ?: toolbarTab(intent.getStringExtra(EXTRA_OPEN_TAB))
+        intent.removeExtra(EXTRA_DESTINATION)
+        intent.removeExtra(EXTRA_OPEN_TAB)
+        if (tab != null) requestedTab.value = tab
         requestMicIfAsked(intent)
     }
 
@@ -82,6 +97,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_DESTINATION = "app.sayso.mobile.destination"
+        const val EXTRA_OPEN_TAB = "app.sayso.mobile.extra.OPEN_TAB"
         const val EXTRA_REQUEST_MIC = "app.sayso.mobile.extra.REQUEST_MIC"
     }
 }

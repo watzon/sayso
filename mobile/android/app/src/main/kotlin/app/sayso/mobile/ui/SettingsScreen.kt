@@ -1,20 +1,10 @@
 package app.sayso.mobile.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,9 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import app.sayso.mobile.engine.AutocorrectMode
 import app.sayso.mobile.settings.KeyboardSettings
 
@@ -39,52 +27,47 @@ fun SettingsScreen(
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var resetDone by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Toggle("Haptic feedback", "A short vibration on each key press.", settings.haptics) {
-            onChange(settings.copy(haptics = it))
+    Page("Keyboard", titleGap = 12) {
+        Heading("Typing")
+        Gap(5)
+        Choice("Autocorrect", AutocorrectMode.entries, settings.autocorrect, {
+            when (it) {
+                AutocorrectMode.OFF -> "Off"
+                AutocorrectMode.NORMAL -> "Balanced"
+                AutocorrectMode.STRICT -> "Strict"
+            }
+        }, "Strict corrects only when one word is a clear winner.") { onChange(settings.copy(autocorrect = it)) }
+        Toggle("Next-word prediction", settings.nextWordPrediction) { onChange(settings.copy(nextWordPrediction = it)) }
+        Toggle("Swipe typing", settings.swipeTypingEnabled) { onChange(settings.copy(swipeTypingEnabled = it)) }
+        Toggle("Number row", settings.numberRowEnabled) { onChange(settings.copy(numberRowEnabled = it)) }
+        Toggle("Double-space inserts a period", settings.doubleSpacePeriod) { onChange(settings.copy(doubleSpacePeriod = it)) }
+        Gap(23)
+        Heading("Keys & feedback")
+        Gap(8)
+        Choice("Key height", listOf(40, 44, 48, 52, 56), settings.keyHeightDp, {
+            when (it) {
+                40 -> "Compact"
+                48 -> "Standard"
+                56 -> "Tall"
+                else -> "$it dp"
+            }
+        }) { onChange(settings.copy(keyHeightDp = it)) }
+        Toggle("Haptics", settings.haptics, 48) { onChange(settings.copy(haptics = it)) }
+        Toggle("Key sounds", settings.sound, 48) { onChange(settings.copy(sound = it)) }
+        RuleRow(58, Modifier.clickable { confirmReset = true }) {
+            Text("Reset learned data", Modifier.weight(1f), style = typography.titleSmall, color = colors.error)
+            IconPath(Glyph.Next, 18, colors.error)
         }
-        Toggle("Swipe typing", "Slide across letters to type a word.", settings.swipeTypingEnabled) {
-            onChange(settings.copy(swipeTypingEnabled = it))
+        if (resetDone) Hint("Learned data cleared.")
+        Gap(32)
+        Heading("Privacy & diagnostics")
+        Gap(10)
+        Toggle("Developer diagnostics", settings.diagnostics,
+            hint = "Show hit targets, learned offsets and candidate scores on the keyboard.") {
+            onChange(settings.copy(diagnostics = it))
         }
-        Toggle("Number row", "Show digits above the letters.", settings.numberRowEnabled) {
-            onChange(settings.copy(numberRowEnabled = it))
-        }
-        Choice(
-            title = "Autocorrect",
-            hint = "Strict corrects only when one word is a clear winner.",
-            options = AutocorrectMode.entries,
-            selected = settings.autocorrect,
-            label = { it.name.lowercase().replaceFirstChar(Char::uppercaseChar) },
-        ) { onChange(settings.copy(autocorrect = it)) }
-        Toggle("Next-word prediction", "Suggest a word after you finish one.", settings.nextWordPrediction) {
-            onChange(settings.copy(nextWordPrediction = it))
-        }
-        Toggle("Double-space period", "Tap space twice after a word to type a period and a space.", settings.doubleSpacePeriod) {
-            onChange(settings.copy(doubleSpacePeriod = it))
-        }
-        Toggle(
-            "Developer diagnostics",
-            "Draw hit targets and learned offsets on the keyboard, with candidate scores above it.",
-            settings.diagnostics,
-        ) { onChange(settings.copy(diagnostics = it)) }
         TelemetryToggle(telemetry, onTelemetry)
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Learned data", style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (resetDone) "Learned data cleared." else "Clears what the keyboard learned about where you touch and what you type. Personal words and replacements stay.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedButton(
-                onClick = { confirmReset = true },
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text("Reset learned data") }
-        }
-
+        Gap(20)
         Acknowledgements()
     }
 
@@ -92,7 +75,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset learned data?") },
-            text = { Text("The keyboard forgets your touch offsets and typing history. This cannot be undone.") },
+            text = { Text("The keyboard forgets your touch offsets and typing history. Personal words and replacements stay. This cannot be undone.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -111,36 +94,30 @@ fun SettingsScreen(
 /** The telemetry switch, the same in Setup and Settings. */
 @Composable
 fun TelemetryToggle(checked: Boolean, onChange: (Boolean) -> Unit) = Toggle(
-    "Anonymous usage telemetry",
-    "Tells TelemetryDeck when Sayso starts and when a dictation finishes, with the version, system, model, and kind of style. Never your words, audio, or prompts.",
-    checked,
-    onChange,
+    "Anonymous usage telemetry", checked,
+    hint = "Tells TelemetryDeck when Sayso starts and when a dictation finishes, with the version, system, model, and kind of style. Never your words, audio, or prompts.",
+    onChange = onChange,
 )
 
 @Composable
-private fun Toggle(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun <T> Choice(title: String, hint: String?, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, option ->
-                SegmentedButton(
-                    selected = option == selected,
-                    onClick = { onSelect(option) },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                ) { Text(label(option)) }
+private fun <T> Choice(title: String, options: List<T>, selected: T, label: (T) -> String,
+                       hint: String? = null, onSelect: (T) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    LinkRow(title, label(selected), if (hint != null) 52 else 50) { open = true }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { option ->
+                    RuleRow(50, Modifier.clickable { onSelect(option); open = false }) {
+                        Text(label(option), Modifier.weight(1f))
+                        CheckMark(option == selected)
+                    }
+                }
+                if (hint != null) Hint(hint)
             }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+    )
 }
