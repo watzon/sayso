@@ -506,11 +506,16 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         }
     }
 
+    // The IME window ends just above the strip. Leave room for the top corners
+    // when a first-row key has less space than a full-height bubble needs.
+    private fun popupTop(bottom: Float, heightDp: Float) =
+        maxOf(bottom - dp(heightDp), -dp(STRIP_HEIGHT_DP - 3f))
+
     private fun drawPreview(canvas: Canvas, key: Key) {
         val w = minOf(dp(56f), width.toFloat())
         val left = (key.centerX - w / 2).coerceIn(0f, width - w)
         val bottom = key.top - dp(8f)
-        rect.set(left, bottom - dp(66f), left + w, bottom)
+        rect.set(left, popupTop(bottom, 66f), left + w, bottom)
         bubble.color = palette.accent
         canvas.drawRoundRect(rect, dp(14f), dp(14f), bubble)
         val label = if (key.spec.kind == KeyKind.LETTER) cased(key.spec.label) else key.spec.label
@@ -519,7 +524,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
 
     private fun drawAccents(canvas: Canvas, p: Pointer) {
         val bottom = p.key.top - dp(9f)
-        val r = RectF(p.cells.left, bottom - dp(64f), p.cells.right, bottom)
+        val r = RectF(p.cells.left, popupTop(bottom, 64f), p.cells.right, bottom)
         bubble.color = palette.key
         canvas.drawRoundRect(r, dp(16f), dp(16f), bubble)
         r.inset(dp(7f), dp(7f))
