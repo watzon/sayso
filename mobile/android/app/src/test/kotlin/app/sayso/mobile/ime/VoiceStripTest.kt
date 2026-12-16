@@ -22,8 +22,9 @@ class VoiceStripTest {
     }
 
     @Test
-    fun modeSwitchIsBesideCancelOnlyWhileListening() {
-        val x = (VoiceStrip.BUTTON_DP + VoiceStrip.MODE_DP / 2) * density
+    fun modeSwitchIsBesideStopOnlyWhileListening() {
+        val x = width - (VoiceStrip.BUTTON_DP + VoiceStrip.MODE_DP / 2) * density
+        assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(95f * density, width, density, listening))
         assertEquals(VoiceStripAction.SWITCH_MODE, VoiceStrip.hit(x, width, density, listening))
         assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(x, width, density, finishing))
         assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(x, width, density, failed))
@@ -57,10 +58,10 @@ class VoiceStripTest {
     }
 
     @Test
-    fun finishingSaysTranscribingThenNamesAStyleOnlyWhenOneApplies() {
+    fun finishingSaysTranscribingThenCleaningOnlyWhenAStyleApplies() {
         assertEquals(VoiceStripStatus.Message("Transcribing…", VoiceStripStatus.Tone.QUIET), VoiceStrip.status(finishing, "Email", 0))
         val styling = finishing.copy(styling = true)
-        assertEquals(VoiceStripStatus.Message("Applying Email…", VoiceStripStatus.Tone.QUIET), VoiceStrip.status(styling, "Email", 0))
+        assertEquals(VoiceStripStatus.Message("Cleaning up…", VoiceStripStatus.Tone.QUIET), VoiceStrip.status(styling, "Email", 0))
         assertEquals(VoiceStripStatus.Message("Transcribing…", VoiceStripStatus.Tone.QUIET), VoiceStrip.status(styling, "", 0))
     }
 

@@ -10,6 +10,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnAttach
@@ -51,6 +52,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     private lateinit var emojiSearch: EmojiSearchView
     private lateinit var topRow: View
     private lateinit var voice: VoiceController
+    private var modePopup: PopupWindow? = null
     private var voiceBar: VoiceBarView? = null
 
     private val shift = ShiftState()
@@ -117,6 +119,12 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         }
 
+        override fun replaceDictation(length: Int, text: String) {
+            session?.apply(CommitAction(length, text))
+            engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+            afterEdit()
+        }
+
         override fun performEditorAction() = onEnter()
 
         override fun requestMicPermission() {
@@ -131,9 +139,29 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         override fun onVoiceChanged() = showVoice()
     }
 
+    private fun chooseMode() {
+        modePopup?.dismiss()
+        modePopup = showModePopup(topRow, strip.palette, voice.mode, voice::selectMode)
+    }
+
+    private fun onTool(action: StripAction) {
+        when (action) {
+            StripAction.SELECT, StripAction.MODE -> chooseMode()
+            StripAction.EMOJI -> showEmoji(true)
+            StripAction.DICTIONARY, StripAction.KEYBOARD -> {
+                strip.closeTools()
+                startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("app.sayso.mobile.destination", action.name.lowercase()))
+            }
+            else -> Unit
+        }
+    }
+
     override fun onCreateInputView(): View {
         keyboardView = KeyboardView(this, this)
         strip = SuggestionStripView(this, onPick = ::pick, onRevert = ::revert, onMic = { voice.micTapped(flags, imeAction) })
+        strip.onTool = ::onTool
         diagnosticsPanel = DiagnosticsPanelView(this)
         val emojiStore = EmojiStore(this) { flags.privacy }
         emojiPanel = EmojiPanelView(
@@ -150,7 +178,8 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             voice,
             onCancel = voice::cancel,
             onStop = voice::done,
-            onRetry = { voice.micTapped(flags, imeAction) },
+            onRetry = { voice.retry(flags, imeAction) },
+            onMode = ::chooseMode,
         )
         voiceBar = bar
 
@@ -189,7 +218,9 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     // The keyboard may record only while it is on screen.
     override fun onFinishInputView(finishingInput: Boolean) {
         keyboardView.cancelAllTouches()
+        modePopup?.dismiss()
         voice.cancel()
+        voice.clearInsertion()
         super.onFinishInputView(finishingInput)
     }
 
@@ -201,7 +232,10 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             keyboardView.cancelAllTouches()
             voice.cancel()
         }
-        voice.undo.clear()
+        modePopup?.dismiss()
+        strip.closeTools()
+        voice.clearInsertion()
+        voice.loadMode()
         settings = settingsStore.load()
         inputType = info.inputType
         flags = nextFlags
@@ -237,7 +271,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         doubleSpace.reset()
         engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -269,7 +303,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         session?.insert((if (shift.isUpperCase) char.uppercaseChar() else char).toString())
         shift.onLetter()
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -280,7 +314,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         doubleSpace.reset()
         shift.onLetter()
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -299,7 +333,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         session?.apply(engine.onText(text))
         if (text.any { it.isLetter() }) shift.onLetter()
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -314,7 +348,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         s.apply(period)
         engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -343,7 +377,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             }
         }
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -353,13 +387,15 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         session?.deleteWordBefore()
         engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
     override fun onCursorMove(steps: Int) {
         if (emojiSearching) return
         doubleSpace.reset()
+        voice.clearInsertion()
+        refreshStrip()
         val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(code) }
     }
@@ -388,6 +424,8 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     }
 
     private fun onEnter() {
+        voice.clearInsertion()
+        refreshStrip()
         when {
             imeAction != ImeAction.NEWLINE -> currentInputConnection?.performEditorAction(imeAction.editorAction)
             multiLine -> commitSeparator('\n')
@@ -400,7 +438,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         val action = engine.onSpaceOrPunct(char)
         session?.apply(action)
         revertWord = if (action.wasAutocorrect) action.original else null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
@@ -408,13 +446,14 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         doubleSpace.reset()
         session?.apply(engine.pickSuggestion(index))
         revertWord = null
-        voice.undo.clear()
+        voice.clearInsertion()
         afterEdit()
     }
 
     private fun revert() {
         doubleSpace.reset()
-        if (voice.undoLast()) {
+        if (voice.undo.inserted != null) {
+            voice.undoLast()
             afterEdit()
             return
         }
@@ -426,6 +465,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     /** Emoji search above the letter keys; they type into the search until it closes. */
     private fun openEmojiSearch() {
+        voice.cancel()
         showEmoji(false)
         keyboardView.mode = KeyboardMode.LETTERS
         topRow.visibility = View.GONE
@@ -440,8 +480,8 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         if (voice.machine.state != VoiceState.Idle) topRow.visibility = View.VISIBLE
         bar.visibility = if (voice.machine.state != VoiceState.Idle) View.VISIBLE else View.GONE
         bar.invalidate()
-        strip.micActive = voice.machine.active
-        refreshStrip()
+        if (voice.machine.state !is VoiceState.Listening) modePopup?.dismiss()
+        if (!voice.machine.active) refreshStrip()
     }
 
     private val emojiSearching: Boolean get() = emojiSearch.visibility == View.VISIBLE
@@ -455,6 +495,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         keyboardView.swipeTypingEnabled = settings.canSwipe(flags, emojiSearching)
         val coverStrip = show && voice.machine.state == VoiceState.Idle
         if (show) {
+            strip.closeTools()
             val stripHeight = if (coverStrip) topRow.height else 0
             // The panel needs space for its controls, heading and four rows of recents.
             val panelHeight = (336 * resources.displayMetrics.density).toInt()
@@ -478,7 +519,8 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     }
 
     private fun refreshStrip() {
-        strip.show(engine.suggestions(), if (voice.undo.inserted != null) "Undo" else revertWord)
+        strip.mode = voice.mode
+        strip.show(engine.suggestions(), revertWord, inserted = voice.undo.inserted != null)
         if (settings.diagnostics) {
             val d = engine.diagnostics()
             keyboardView.diagnostics = d

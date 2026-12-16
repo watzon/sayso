@@ -23,9 +23,9 @@ sealed interface VoiceStripStatus {
  */
 object VoiceStrip {
     /** Width of each end button's touch area, in dp. */
-    const val BUTTON_DP = 52f
+    const val BUTTON_DP = 56f
 
-    const val MODE_DP = 92f
+    const val MODE_DP = 107f
 
     /** How long a notice (an engine switch) replaces the waveform. */
     const val NOTICE_MS = 3000L
@@ -36,16 +36,24 @@ object VoiceStrip {
         else -> VoiceStripAction.NONE
     }
 
-    fun hit(x: Float, width: Float, density: Float, state: VoiceState): VoiceStripAction {
-        if (state == VoiceState.Idle) return VoiceStripAction.NONE
-        val button = BUTTON_DP * density
-        return when {
-            x < button -> VoiceStripAction.CANCEL
-            x > width - button -> primary(state)
-            state is VoiceState.Listening && x < button + MODE_DP * density -> VoiceStripAction.SWITCH_MODE
+    class Layout(val width: Float) {
+        val stop = width - 30f
+        val retry = width - 43.5f
+        val modeRight = width - BUTTON_DP - 7f
+        val modeLeft = modeRight - MODE_DP
+
+        fun hit(x: Float, state: VoiceState): VoiceStripAction = when {
+            x < 0 || x >= width || state == VoiceState.Idle -> VoiceStripAction.NONE
+            x < 52f -> VoiceStripAction.CANCEL
+            state is VoiceState.Failed && x >= retry - 40f -> VoiceStripAction.RETRY
+            x >= width - BUTTON_DP -> primary(state)
+            state is VoiceState.Listening && x >= modeLeft -> VoiceStripAction.SWITCH_MODE
             else -> VoiceStripAction.NONE
         }
     }
+
+    fun hit(x: Float, width: Float, density: Float, state: VoiceState): VoiceStripAction =
+        Layout(width / density).hit(x / density, state)
 
     fun status(state: VoiceState, styleLabel: String, nowMs: Long): VoiceStripStatus? = when (state) {
         is VoiceState.Listening ->
@@ -55,7 +63,7 @@ object VoiceStrip {
                 VoiceStripStatus.Recording(elapsed(nowMs - state.startedAtMs))
             }
         is VoiceState.Finishing -> VoiceStripStatus.Message(
-            if (state.styling && styleLabel.isNotEmpty()) "Applying $styleLabel…" else "Transcribing…",
+            if (state.styling && styleLabel.isNotEmpty()) "Cleaning up…" else "Transcribing…",
             VoiceStripStatus.Tone.QUIET,
         )
         is VoiceState.Failed -> VoiceStripStatus.Message(state.message, VoiceStripStatus.Tone.DANGER)

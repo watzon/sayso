@@ -45,6 +45,12 @@ interface VoiceHost {
     /** Deletes [length] characters before the cursor. */
     fun deleteBeforeCursor(length: Int)
 
+    /** Replace a verified fallback in one editor batch. */
+    fun replaceDictation(length: Int, text: String) {
+        deleteBeforeCursor(length)
+        insertDictation(text)
+    }
+
     /** Runs the field's action (send, search, go). */
     fun performEditorAction()
 
@@ -125,11 +131,21 @@ class VoiceController(context: Context, private val host: VoiceHost) {
 
     val mode get() = settings.dictationMode
 
+    fun loadMode() {
+        if (!machine.active) settings = settingsStore.load()
+    }
+
+    fun selectMode(next: DictationMode) {
+        if (machine.state is VoiceState.Finishing) return
+        settings = settings.copy(dictationMode = next)
+        settingsStore.update { it.copy(dictationMode = next) }
+        host.onVoiceChanged()
+    }
+
     fun switchMode() {
         if (machine.state !is VoiceState.Listening) return
         val next = if (mode == DictationMode.STANDARD) DictationMode.RAMBLER else DictationMode.STANDARD
-        settings = settings.copy(dictationMode = next)
-        host.onVoiceChanged()
+        selectMode(next)
     }
 
     /** Done sends: hands-free is on and the field has an action. */
@@ -157,7 +173,7 @@ class VoiceController(context: Context, private val host: VoiceHost) {
     }
 
     private fun begin() {
-        undo.clear()
+        clearInsertion()
         // Only Done sends; a dictation the system recognizer ends by itself does not.
         sendAfterInsert = false
         styleLabel = ""
@@ -326,6 +342,9 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             return
         }
         val style = pipeline.style
+        val transcript = if (style != null && local.isNotBlank()) {
+            core.postProcess(raw, before, after, DictationMode.STANDARD)
+        } else null
         fun finish(enhanced: String?) {
             if (!machine.complete(session)) return
             cancelCloud()
@@ -347,12 +366,57 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             pipeline.record(record, undo) {
                 telemetry.dictationCompleted(dictationSignal(state.engine, active?.id, pipeline.cloud, styled = enhanced != null))
             }
+            if (enhanced == null && transcript != null && !handsFree && policy.cloudAllowed) {
+                retry = CleanupRetry(transcript, local, state.engine)
+                machine.refuse("Cleanup failed")
+            }
             afterInsert()
         }
-        if (style == null || local.isBlank()) return finish(null)
+        if (style == null || transcript == null) return finish(null)
         styleLabel = style.name
         host.onVoiceChanged()
-        val transcript = core.postProcess(raw, before, after, DictationMode.STANDARD)
+        enhance(pipeline, transcript, ::finish)
+    }
+
+    private var retry: CleanupRetry? = null
+    val cleanupFailed get() = retry != null && machine.state is VoiceState.Failed
+
+    /** An edit, field change or cursor move invalidates both the text and any pending result. */
+    fun clearInsertion() {
+        undo.clear()
+        if (retry != null) cancel()
+    }
+
+    fun retry(flags: EditorFlags, action: ImeAction) {
+        if (machine.state !is VoiceState.Failed) return
+        val pending = retry ?: return micTapped(flags, action)
+        fun valid() = pending.matches(VoicePolicy.forEditor(flags), undo, settingsStore.load() == settings) {
+            host.textBeforeCursor(it)
+        }
+        if (!valid()) return clearInsertion()
+        val pipeline = VoicePipeline(core, settings, policy)
+        if (pipeline.style == null) return cancel()
+        // Reuse the session guard for late network results, without starting audio or recording twice.
+        val session = machine.start(pending.engine, now()) ?: return
+        machine.transcribed(session, now())
+        host.onVoiceChanged()
+        enhance(pipeline, pending.transcript) { text ->
+            if (!machine.complete(session)) return@enhance
+            cancelCloud()
+            when {
+                !valid() -> undo.clear()
+                text == null -> machine.refuse("Cleanup failed")
+                else -> {
+                    host.replaceDictation(pending.inserted.length, text)
+                    undo.record(text)
+                }
+            }
+            if (machine.state == VoiceState.Idle) retry = null
+            host.onVoiceChanged()
+        }
+    }
+
+    private fun enhance(pipeline: VoicePipeline, transcript: String, finish: (String?) -> Unit) {
         // A delayed worker or a late native response must not hold the keyboard or insert twice.
         styleTimeout = Runnable { finish(null) }.also { main.postDelayed(it, VoiceCore.DEFAULT_TIMEOUT_MS.toLong()) }
         cloudJob = worker.submit {
@@ -388,6 +452,7 @@ class VoiceController(context: Context, private val host: VoiceHost) {
 
     /** Cancel (×), or close the bar after an error. */
     fun cancel() {
+        retry = null
         if (machine.state == VoiceState.Idle) return
         machine.cancel()
         stopEverything()
@@ -426,4 +491,10 @@ class VoiceController(context: Context, private val host: VoiceHost) {
         const val FINAL_TIMEOUT_MS = 20_000L
         const val LOCAL_RETRY_MS = 5 * 60_000L
     }
+}
+
+/** Only held while the unmodified local fallback is eligible for cleanup. */
+internal class CleanupRetry(val transcript: String, val inserted: String, val engine: VoiceEngine) {
+    fun matches(policy: VoicePolicy, undo: VoiceUndo, sameSettings: Boolean, before: (Int) -> String): Boolean =
+        policy.cloudAllowed && sameSettings && undo.inserted == inserted && before(inserted.length) == inserted
 }

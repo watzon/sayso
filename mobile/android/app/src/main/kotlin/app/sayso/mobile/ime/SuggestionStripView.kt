@@ -4,22 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
-import android.text.TextUtils
-import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
+import app.sayso.mobile.engine.DictationMode
 import app.sayso.mobile.engine.Suggestion
 
-/** The height of the suggestion strip, and of the dictation strip that covers it. */
-const val STRIP_HEIGHT_DP = 46f
+const val STRIP_HEIGHT_DP = 56f
 
-/**
- * Three candidates, a revert chip (after an autocorrect, or Undo after a
- * dictation), and the microphone. The candidate that space will commit is
- * drawn in the accent color and underlined.
- */
 @SuppressLint("ViewConstructor")
 class SuggestionStripView(
     context: Context,
@@ -28,134 +19,112 @@ class SuggestionStripView(
     private val onMic: () -> Unit,
 ) : View(context) {
     private val density = resources.displayMetrics.density
-    private fun dp(v: Float) = v * density
-
-    var palette: KeyboardPalette = KeyboardPalette.LIGHT
+    private val drawing = StripDrawing(context)
+    private var layout = SuggestionStrip(0f)
+    var palette: KeyboardPalette
+        get() = drawing.palette
+        set(value) { drawing.palette = value; invalidate() }
+    var mode = DictationMode.STANDARD
         set(value) { field = value; invalidate() }
-
-    /** A dictation is running: the microphone is drawn on an accent disc. */
-    var micActive = false
-        set(value) { if (field != value) { field = value; invalidate() } }
-
+    internal var onTool: (StripAction) -> Unit = {}
+    private var tools = false
+    private var inserted = false
     private var suggestions: List<Suggestion> = emptyList()
+    private var indices = emptyList<Int>()
     private var revertWord: String? = null
+    private var pressed = StripAction.NONE
 
-    // Not inside apply: there `density` is TextPaint's own field (1.0), which made the text 17 px.
-    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
-        it.textAlign = Paint.Align.CENTER
-        it.textSize = dp(17f) * resources.configuration.fontScale
+    fun closeTools() {
+        tools = false
+        pressed = StripAction.NONE
+        invalidate()
     }
-    private val regular = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val bold = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
 
-    private var pressedSlot = NONE
-
-    fun show(suggestions: List<Suggestion>, revertWord: String?) {
-        this.suggestions = suggestions.take(SLOTS)
+    fun show(suggestions: List<Suggestion>, revertWord: String?, inserted: Boolean = false) {
+        this.suggestions = suggestions.take(3)
         this.revertWord = revertWord
+        this.inserted = inserted
+        indices = SuggestionStrip.indices(this.suggestions, revertWord != null)
+        if (inserted) closeTools()
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dp(STRIP_HEIGHT_DP).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (density * STRIP_HEIGHT_DP).toInt())
     }
 
-    private val micWidth get() = dp(48f)
-    private val chipWidth get() = if (revertWord != null) dp(96f) else 0f
-    private val slotWidth get() = (width - micWidth - chipWidth) / SLOTS
-
-    private fun slotAt(x: Float): Int = when {
-        x >= width - micWidth -> MIC
-        x < chipWidth -> REVERT
-        else -> ((x - chipWidth) / slotWidth).toInt().coerceIn(0, SLOTS - 1)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        layout = SuggestionStrip(w / density)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val hit = if (event.y < 0 || event.y >= height) StripAction.NONE
+            else layout.hit(event.x / density, tools, inserted, revertWord != null)
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> pressedSlot = slotAt(event.x)
+            MotionEvent.ACTION_DOWN -> pressed = hit
             MotionEvent.ACTION_UP -> {
-                val slot = slotAt(event.x)
-                if (slot == pressedSlot) {
-                    when {
-                        slot == MIC -> onMic()
-                        slot == REVERT -> onRevert()
-                        slot < suggestions.size -> onPick(slot)
+                if (pressed == hit) when (hit) {
+                    StripAction.NONE -> Unit
+                    StripAction.TOOLS -> tools = !tools
+                    StripAction.MIC -> { closeTools(); onMic() }
+                    StripAction.REVERT -> onRevert()
+                    StripAction.LEFT, StripAction.CENTER, StripAction.RIGHT -> {
+                        val index = indices.getOrNull(hit.ordinal - StripAction.LEFT.ordinal) ?: -1
+                        if (index >= 0) onPick(index)
                     }
+                    else -> onTool(hit)
                 }
-                pressedSlot = NONE
+                pressed = StripAction.NONE
             }
-            MotionEvent.ACTION_CANCEL -> pressedSlot = NONE
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> pressed = StripAction.NONE
         }
         invalidate()
         return true
     }
 
-    override fun onDraw(canvas: Canvas) {
-        paint.color = palette.ground
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        val cy = height / 2f
-        val baseline = cy - (text.ascent() + text.descent()) / 2f
-
-        revertWord?.let { word ->
-            rect.set(dp(6f), dp(7f), chipWidth - dp(4f), height - dp(7f))
-            paint.color = palette.accentWash
-            canvas.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, paint)
-            text.typeface = regular
-            text.color = palette.ink
-            val label = TextUtils.ellipsize("↶ $word", text, rect.width() - dp(12f), TextUtils.TruncateAt.END)
-            canvas.drawText(label, 0, label.length, rect.centerX(), baseline, text)
-        }
-
-        for (i in suggestions.indices) {
-            val s = suggestions[i]
-            val left = chipWidth + i * slotWidth
-            if (i == pressedSlot) {
-                paint.color = palette.pressedKey
-                rect.set(left + dp(2f), dp(4f), left + slotWidth - dp(2f), height - dp(4f))
-                canvas.drawRoundRect(rect, dp(6f), dp(6f), paint)
+    override fun onDraw(canvas: Canvas) = with(drawing) {
+        canvas.save()
+        canvas.scale(density, density)
+        canvas.drawColor(palette.ground)
+        canvas.box(layout.width / 2, 0.5f, layout.width, 1f, palette.rule, 0f)
+        if (inserted) {
+            canvas.icon(StripIcon.CHECK, 19f, 29f, color = palette.accent)
+            canvas.label("Text inserted", 38f, 29f, layout.undoCenter - 90f, 16f, medium, align = Paint.Align.LEFT)
+            val x = layout.undoCenter
+            canvas.box(x, 29f, 96f, 40f, palette.accent)
+            canvas.icon(StripIcon.UNDO, x - 22f, 29f, 19f, palette.onAccent)
+            canvas.label("Undo", x + 12f, 29f, 54f, color = palette.onAccent)
+        } else {
+            canvas.icon(if (tools) StripIcon.CLOSE else StripIcon.GRID, 28f, 29f)
+            if (tools) {
+                canvas.modePill(mode, 48f + layout.modeWidth / 2, layout.modeWidth, pressed == StripAction.SELECT)
+                canvas.icon(StripIcon.EMOJI, layout.micLeft - layout.toolWidth * 2.5f, 29f)
+                canvas.icon(StripIcon.DICTIONARY, layout.micLeft - layout.toolWidth * 1.5f, 29f)
+                canvas.icon(StripIcon.KEYBOARD, layout.micLeft - layout.toolWidth / 2, 29f)
+            } else {
+                for (slot in indices.indices) {
+                    val x = 48f + (slot + 0.5f) * layout.slotWidth
+                    val w = layout.slotWidth - 4f
+                    val word = suggestions.getOrNull(indices[slot])
+                    if (slot == 0 && revertWord != null) {
+                        canvas.box(x, 29f, w, 36f, palette.accentWash, 10f)
+                        canvas.icon(StripIcon.UNDO, x - w / 2 + 13f, 29f, 17f)
+                        canvas.label(revertWord.orEmpty(), x + 10f, 29f, w - 30f)
+                    } else if (word != null) {
+                        if (pressed.ordinal == StripAction.LEFT.ordinal + slot) {
+                            canvas.box(x, 29f, w, 36f, palette.pressedKey, 10f)
+                        } else if (slot == 1) canvas.box(x, 29f, w, 36f, palette.key, 10f)
+                        canvas.label(word.text, x, 29f, w - 6f, 16f, if (slot == 1) semibold else medium,
+                            if (slot == 1) palette.accent else palette.ink)
+                    }
+                }
             }
-            text.typeface = if (s.isAutoCommit) bold else regular
-            text.color = if (s.isAutoCommit) palette.accent else palette.ink
-            val label = TextUtils.ellipsize(s.text, text, slotWidth - dp(12f), TextUtils.TruncateAt.END)
-            val cx = left + slotWidth / 2
-            canvas.drawText(label, 0, label.length, cx, baseline, text)
-            if (s.isAutoCommit) {
-                val w = minOf(text.measureText(label, 0, label.length), slotWidth - dp(12f))
-                paint.color = palette.accent
-                canvas.drawRect(cx - w / 2, baseline + dp(4f), cx + w / 2, baseline + dp(6f), paint)
-            }
-            if (i > 0) {
-                paint.color = palette.rule
-                canvas.drawRect(left, dp(13f), left + dp(1f), height - dp(13f), paint)
-            }
         }
-        drawMic(canvas, width - micWidth / 2, cy)
-    }
-
-    private fun drawMic(canvas: Canvas, cx: Float, cy: Float) {
-        if (micActive) {
-            paint.color = palette.accent
-            canvas.drawCircle(cx, cy, dp(17f), paint)
-        }
-        paint.color = if (micActive) palette.onAccent else palette.graphite
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp(1.6f)
-        paint.strokeCap = Paint.Cap.ROUND
-        rect.set(cx - dp(4.5f), cy - dp(10f), cx + dp(4.5f), cy + dp(3f))
-        canvas.drawRoundRect(rect, dp(4.5f), dp(4.5f), paint)
-        rect.set(cx - dp(8f), cy - dp(5f), cx + dp(8f), cy + dp(6.5f))
-        canvas.drawArc(rect, 0f, 180f, false, paint)
-        canvas.drawLine(cx, cy + dp(6.5f), cx, cy + dp(10f), paint)
-        paint.style = Paint.Style.FILL
-    }
-
-    private companion object {
-        const val SLOTS = 3
-        const val NONE = -1
-        const val REVERT = -2
-        const val MIC = -3
+        canvas.box(layout.micLeft + 38f, 29f, 76f, 44f, palette.accent)
+        canvas.icon(StripIcon.MIC, layout.micLeft + 21f, 29f, 23f, palette.onAccent)
+        canvas.box(layout.split, 29f, 1f, 26f, palette.onAccent, 0f)
+        canvas.icon(StripIcon.CHEVRON, layout.split + 15f, 29f, 15f, palette.onAccent)
+        canvas.restore()
     }
 }
