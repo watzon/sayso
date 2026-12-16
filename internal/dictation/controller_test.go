@@ -157,9 +157,10 @@ func (fakeContext) ActiveApp() (platform.ActiveApp, error) {
 }
 
 type fakeEngine struct {
-	mu   sync.Mutex
-	text string
-	err  error
+	language string
+	mu       sync.Mutex
+	text     string
+	err      error
 }
 
 func (e *fakeEngine) Status(string) engine.ModelStatus {
@@ -172,7 +173,7 @@ func (e *fakeEngine) Load(string) error { return nil }
 func (e *fakeEngine) Transcribe(s []float32, o SessionOptions) (Transcript, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return Transcript{Text: e.text, Model: o.FinalModel, ElapsedMs: 12}, e.err
+	return Transcript{Text: e.text, Language: e.language, Model: o.FinalModel, ElapsedMs: 12}, e.err
 }
 func (e *fakeEngine) PreviewReady(string) bool                 { return false }
 func (e *fakeEngine) StartStream(uint64, SessionOptions) error { return nil }
@@ -975,5 +976,63 @@ func TestWarnBeforeAppSwitchAutoInsertsOnReturnToOrigin(t *testing.T) {
 	r.obs.waitFor(t, "done")
 	if len(r.ins.texts) != 1 {
 		t.Fatalf("expected 1 insertion after returning to origin, got %d", len(r.ins.texts))
+	}
+}
+
+type casingStyle string
+
+func (s casingStyle) Run(j StyleJob) enhance.PipelineOutput {
+	return enhance.PipelineOutput{Text: string(s), Enhance: store.EnhanceOutcome{Result: store.EnhanceApplied}}
+}
+
+func TestMidSentenceInsertion(t *testing.T) {
+	for _, tc := range []struct {
+		name, requested, detected, text, want string
+		vocabulary                            []string
+		style, output                         string
+	}{
+		{name: "vocabulary", text: "Kubernetes runs", vocabulary: []string{"Kubernetes"}, want: "Kubernetes runs"},
+		{name: "not a Dictionary word", text: "Going home", vocabulary: []string{"Go"}, want: "going home"},
+		{name: "replacement", text: "world news", want: "World news"},
+		{name: "unlisted name", text: "John said", want: "john said"},
+		{name: "auto German", requested: "auto", detected: "de", text: "Hund", want: "Hund"},
+		{name: "auto Luxembourgish", requested: "auto", detected: "lb", text: "Hond", want: "Hond"},
+		{name: "empty request", detected: "de-AT", text: "Hund", want: "Hund"},
+		{name: "auto English", requested: "auto", detected: "en", text: "Dog", want: "dog"},
+		{name: "explicit wins", requested: "en", detected: "de", text: "Dog", want: "dog"},
+		{name: "rewrite", style: "clean", text: "Hello", output: "Welcome back", want: "Welcome back"},
+		{name: "passthrough", style: "clean", text: "Hello", output: "Hello", want: "hello"},
+		{name: "raw", style: "raw", text: "Hello", want: "hello"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, func(c *config.Config) {
+				c.Dictation.Language = tc.requested
+				if tc.style != "" {
+					c.AI.Enabled = true
+					c.AI.ActiveStyle = tc.style
+					model, id := "gpt-x", "p"
+					c.AI.Providers = []config.Provider{{ID: id, Kind: config.KindOpenAICompatible, Model: &model}}
+					c.AI.DefaultProvider = &id
+				}
+			})
+			if tc.style != "" {
+				lib := enhance.LoadStyles(filepath.Join(t.TempDir(), "styles"))
+				r.c.d.Styles = func() *enhance.StyleLibrary { return lib }
+				r.c.d.Styler = casingStyle(tc.output)
+			}
+			r.c.d.Vocabulary = func() []string { return tc.vocabulary }
+			r.eng.text, r.eng.language = tc.text, tc.detected
+			r.caret.set("before", "?")
+			r.c.Toggle()
+			r.obs.waitFor(t, "recording")
+			r.audio.speak(16000)
+			r.c.Toggle()
+			r.obs.waitFor(t, "done")
+			r.ins.mu.Lock()
+			defer r.ins.mu.Unlock()
+			if got := strings.Join(r.ins.texts, "|"); got != " "+tc.want {
+				t.Fatalf("inserted %q, want %q", got, " "+tc.want)
+			}
+		})
 	}
 }

@@ -41,7 +41,7 @@ settings:
     smart_spacing: "커서 주변 공백 맞추기"
     smart_spacing_detail: "받아쓰기가 앞 단어에 붙으면 공백을 넣고, 뒤에 문장 부호나 공백이 있으면 뒤 공백을 넣지 않아요."
     lowercase_mid_sentence: "문장 중간에서는 소문자로 시작"
-    lowercase_mid_sentence_detail: "커서가 문장 중간에 있으면 받아쓰기의 첫 글자를 소문자로 바꿔요. 이름, 약어, 사전 단어는 대문자를 유지해요. 독일어에서는 꺼져 있어요."
+    lowercase_mid_sentence_detail: "문장 중간에도 약어, CamelCase, ‘I’, 사전의 단어와 대체 텍스트는 대문자를 유지해요. 독일어와 룩셈부르크어에서는 꺼져 있어요."
     warn_before_app_switch: "다른 앱에 삽입하기 전에 알리기"
     warn_before_app_switch_detail: "받아쓰기 중 앱을 전환하면 원래 앱으로 돌아가거나 '여기에 삽입'을 클릭할 때까지 텍스트를 보류합니다."
     type_in_apps: "이 앱에서는 붙여넣기 대신 입력"

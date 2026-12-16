@@ -41,7 +41,7 @@ settings:
     smart_spacing: "Ajuster les espaces autour du curseur"
     smart_spacing_detail: "Ajoute une espace quand votre dictée se collerait au mot précédent, et omet l’espace qui suit devant une ponctuation ou une espace."
     lowercase_mid_sentence: "Minuscule en milieu de phrase"
-    lowercase_mid_sentence_detail: "Si le curseur est au milieu d’une phrase, votre dictée commence par une minuscule. Les noms, les sigles et les mots du Dictionnaire gardent leurs majuscules. Désactivé pour l’allemand."
+    lowercase_mid_sentence_detail: "En milieu de phrase, les sigles, les mots en CamelCase, « I » et les mots et remplacements du Dictionnaire gardent leurs majuscules. Désactivé en allemand et en luxembourgeois."
     warn_before_app_switch: "Avertir avant d'insérer dans une autre app"
     warn_before_app_switch_detail: "Si vous changez d'app pendant la dictée, le texte est retenu jusqu'à ce que vous reveniez ou cliquiez sur Insérer ici."
     type_in_apps: "Saisir au lieu de coller dans ces apps"

@@ -11,8 +11,7 @@ import (
 // just before the caret, ends mid-sentence: an engine capitalizes every
 // dictation as a new sentence. It keeps "I" and its contractions, acronyms
 // ("API"), mixed case ("GitHub"), single letters other than "A", and the
-// words of keep (the targets of Dictionary replacements, which the user
-// spelled on purpose).
+// Dictionary words and replacement targets in keep.
 func MidSentenceCase(text, before string, keep []string) string {
 	if !midSentence(before) {
 		return text
@@ -22,7 +21,13 @@ func MidSentenceCase(text, before string, keep []string) string {
 		return text
 	}
 	for _, k := range keep {
-		if k = strings.TrimSpace(k); k != "" && strings.HasPrefix(rest, k) {
+		k = strings.TrimSpace(k)
+		suffix, found := strings.CutPrefix(rest, k)
+		if !found || k == "" {
+			continue
+		}
+		next, _ := utf8.DecodeRuneInString(suffix)
+		if !unicode.IsLetter(next) && !unicode.IsDigit(next) {
 			return text
 		}
 	}

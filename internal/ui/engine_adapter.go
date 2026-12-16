@@ -51,7 +51,7 @@ func (e *EngineAdapter) Transcribe(samples []float32, o dictation.SessionOptions
 	if err != nil {
 		return dictation.Transcript{}, err
 	}
-	return dictation.Transcript{Text: f.Text, Model: o.FinalModel, ElapsedMs: f.ElapsedMs}, nil
+	return dictation.Transcript{Text: f.Text, Language: f.Language, Model: o.FinalModel, ElapsedMs: f.ElapsedMs}, nil
 }
 
 // StartStream starts the live preview of a dictation.

@@ -41,7 +41,7 @@ settings:
     smart_spacing: "Ajustar los espacios junto al cursor"
     smart_spacing_detail: "Añade un espacio cuando tu dictado se pegaría a la palabra anterior, y omite el espacio posterior antes de un signo de puntuación o un espacio."
     lowercase_mid_sentence: "Minúscula a mitad de frase"
-    lowercase_mid_sentence_detail: "Si el cursor está a mitad de una frase, tu dictado empieza en minúscula. Los nombres, las siglas y las palabras del Diccionario conservan sus mayúsculas. Desactivado en alemán."
+    lowercase_mid_sentence_detail: "A mitad de frase, las siglas, las palabras en CamelCase, «I» y las palabras y los reemplazos del Diccionario conservan las mayúsculas. Desactivado en alemán y luxemburgués."
     warn_before_app_switch: "Avisar antes de insertar en otra app"
     warn_before_app_switch_detail: "Si cambias de app mientras dictas, el texto se retiene hasta que vuelvas o hagas clic en Insertar aquí."
     type_in_apps: "Escribir en lugar de pegar en estas apps"

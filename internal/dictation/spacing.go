@@ -25,9 +25,8 @@ func FitSpacing(text, before, after string, trailing bool) string {
 	if strings.TrimSpace(text) == "" {
 		return text
 	}
-	first, _ := utf8.DecodeRuneInString(text)
 	last, _ := utf8.DecodeLastRuneInString(text)
-	if spaceBefore(before, first) {
+	if spaceBefore(before, text) {
 		text = " " + text
 	}
 	if spaceAfter(last, after, trailing) {
@@ -36,11 +35,21 @@ func FitSpacing(text, before, after string, trailing bool) string {
 	return text
 }
 
-func spaceBefore(before string, first rune) bool {
-	if before == "" || unicode.IsSpace(first) || strings.ContainsRune(noSpaceBefore, first) {
+func spaceBefore(before, text string) bool {
+	first, width := utf8.DecodeRuneInString(text)
+	if before == "" || unicode.IsSpace(first) {
 		return false
 	}
+	if strings.ContainsRune(noSpaceBefore, first) {
+		// A pair of straight quotes starts a phrase rather than closing one.
+		if (first != '"' && first != '\'') || !strings.ContainsRune(text[width:], first) {
+			return false
+		}
+	}
 	prev, w := utf8.DecodeLastRuneInString(before)
+	if (prev == '\'' || prev == '’') && text == "s" {
+		return false
+	}
 	if unicode.IsSpace(prev) || strings.ContainsRune(noSpaceAfter, prev) || unspaced(prev) || unspaced(first) {
 		return false
 	}

@@ -73,6 +73,7 @@ type SessionOptions struct {
 
 // Transcript is the text of a final pass.
 type Transcript struct {
+	Language  string // Detected language, if reported by the engine.
 	Text      string
 	Model     models.ModelID
 	ElapsedMs uint64
@@ -189,6 +190,9 @@ type session struct {
 	durationMs   uint64
 	transcript   *string
 	transcribeMs uint64
+	language     string
+	vocabulary   []string
+	styleRewrote bool
 	model        models.ModelID
 	replacements []store.AppliedReplacement
 	styleID      string
@@ -960,6 +964,11 @@ func (c *Controller) transcribe(id SessionID) {
 			s.transcript = &raw
 			s.transcribeMs = p.transcript.ElapsedMs
 			s.model = p.transcript.Model
+			s.language = opts.Language
+			if s.language == "" || s.language == enhance.AutoLanguage {
+				s.language = p.transcript.Language
+			}
+			s.vocabulary = opts.Vocabulary
 			s.replacements = applied
 			timings.LivePreview = s.diagnostics.Transcribe.LivePreview
 			s.diagnostics.Transcribe = timings
@@ -1081,6 +1090,7 @@ func (c *Controller) applyStyle(id SessionID, text string) {
 			ev := Event{Text: out.Text, HasEnhanceErr: out.EnhanceError != nil, EnhanceError: enhanceErr}
 			if applied {
 				ev.StyleName = name
+				s.styleRewrote = out.Text != text
 			}
 			c.readyToInsert(id, ev)
 		})
@@ -1207,18 +1217,17 @@ func (c *Controller) insert(id SessionID, text string) {
 	opts := platform.InsertOptions{RestoreClipboard: cfg.Insertion.RestoreClipboard, RestoreDelay: time.Duration(cfg.Insertion.RestoreDelayMs) * time.Millisecond, FallbackToType: typed}
 	inserter := c.d.Platform.Inserter
 	caret := c.d.Platform.Caret
-	lang := s.diagnostics.Transcribe.Language
-	if lang == "" {
-		lang = cfg.Dictation.Language
-	}
-	matchCase := cfg.Insertion.LowercaseMidSentence && !capitalizesNouns(lang)
+	matchCase := cfg.Insertion.LowercaseMidSentence && !s.styleRewrote && !capitalizesNouns(s.language)
 	smartSpacing := cfg.Insertion.SmartSpacing
 	if !matchCase && !smartSpacing {
 		caret = nil
 	}
 	var keep []string
-	for _, r := range s.replacements {
-		keep = append(keep, r.To)
+	if caret != nil && matchCase {
+		keep = slices.Clone(s.vocabulary)
+		for _, r := range s.replacements {
+			keep = append(keep, r.To)
+		}
 	}
 	go func() {
 		// The caret is read just before the paste, off the controller's
