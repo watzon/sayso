@@ -13,7 +13,7 @@ class KeyboardSettingsStoreTest {
         val values = mutableMapOf<String, Any>()
         val editor = proxy<SharedPreferences.Editor> { self, method, args ->
             when (method) {
-                "putBoolean", "putString" -> {
+                "putInt", "putBoolean", "putString" -> {
                     values[args[0] as String] = args[1]
                     self
                 }
@@ -24,7 +24,7 @@ class KeyboardSettingsStoreTest {
         val prefs = proxy<SharedPreferences> { _, method, args ->
             when (method) {
                 "edit" -> editor
-                "getBoolean", "getString" -> values[args[0]] ?: args[1]
+                "getInt", "getBoolean", "getString" -> values[args[0]] ?: args[1]
                 else -> error(method)
             }
         }
@@ -34,7 +34,7 @@ class KeyboardSettingsStoreTest {
         val changed = KeyboardSettings(
             haptics = false, sound = true, autocorrect = AutocorrectMode.STRICT,
             nextWordPrediction = false, doubleSpacePeriod = false, swipeTypingEnabled = false,
-            numberRowEnabled = true, diagnostics = true,
+            numberRowEnabled = true, keyHeightDp = 56, diagnostics = true,
         )
         store.save(changed)
         assertEquals(changed, KeyboardSettingsStore(prefs).load())

@@ -10,12 +10,12 @@ import app.sayso.mobile.engine.CloudStyleProvider
 import app.sayso.mobile.engine.DictationMode
 
 /**
- * Which recognizer a dictation starts with. Every choice falls back to the
- * system recognizer when its own engine cannot run.
+ * Which recognizer a dictation starts with. Local pins recognition to the selected model.
  */
 enum class VoiceEngineChoice {
     /** The local model when one is active, else the system recognizer. */
     AUTO,
+    LOCAL,
 
     /** Android's SpeechRecognizer, even when a local model is active. */
     SYSTEM,
@@ -39,6 +39,13 @@ data class VoiceSettings(
 
     /** Drops [id] when it is the active model, for when the model is deleted. */
     fun withoutModel(id: String): VoiceSettings = copy(modelId = modelId.takeUnless { it == id })
+
+    val stylesConfigured: Boolean
+        get() = when (cloud.styleProvider) {
+            CloudStyleProvider.OFF -> false
+            CloudStyleProvider.OPENAI_COMPATIBLE -> cloud.styleBaseUrl.isNotBlank() && cloud.styleModel.isNotBlank()
+            else -> cloud.styleApiKey.isNotBlank()
+        }
 
     val cloudAsrConfigured: Boolean
         get() = when (cloud.asrProvider) {

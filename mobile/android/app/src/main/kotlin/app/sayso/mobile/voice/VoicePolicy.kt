@@ -40,11 +40,11 @@ data class EngineAvailability(
 
 /**
  * The engines to try, best first. The first one starts the dictation; when it
- * fails, the next one takes over. The system recognizer is the last resort of
- * every choice, so voice works with no download at all.
+ * fails, the next one takes over. Local never falls back to another recognizer.
  */
 fun planEngines(choice: VoiceEngineChoice, available: EngineAvailability, policy: VoicePolicy): List<VoiceEngine> {
     val order = when (choice) {
+        VoiceEngineChoice.LOCAL -> listOf(VoiceEngine.LOCAL)
         VoiceEngineChoice.AUTO -> listOf(VoiceEngine.LOCAL, VoiceEngine.SYSTEM)
         VoiceEngineChoice.SYSTEM -> listOf(VoiceEngine.SYSTEM, VoiceEngine.LOCAL)
         VoiceEngineChoice.CLOUD -> listOf(VoiceEngine.CLOUD, VoiceEngine.LOCAL, VoiceEngine.SYSTEM)

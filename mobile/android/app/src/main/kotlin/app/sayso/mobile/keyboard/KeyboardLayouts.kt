@@ -70,14 +70,14 @@ object KeyboardLayouts {
         'o' to "òóôöõøœō", 's' to "ßśš", 'u' to "ùúûüū", 'y' to "ýÿ", 'z' to "žźż",
     )
 
-    internal const val ROW_PITCH_DP = 56
+    internal fun pitch(keyHeightDp: Int) = keyHeightDp + 8
 
     // Cell widths include the gutter. Keep the action row centered as the viewport scales.
     private val actionCells = intArrayOf(62, 37, 44, 151, 37, 58)
 
-    internal fun buildForView(mode: KeyboardMode, width: Float, density: Float, numberRowEnabled: Boolean): Keyboard {
+    internal fun buildForView(mode: KeyboardMode, width: Float, density: Float, numberRowEnabled: Boolean, keyHeightDp: Int = 48): Keyboard {
         val rows = rows(mode, numberRowEnabled)
-        return layout(mode, rows, width, rows.size * ROW_PITCH_DP * density, 5f * density, 8f * density, actionCells)
+        return layout(mode, rows, width, rows.size * pitch(keyHeightDp) * density, 5f * density, 8f * density, actionCells)
     }
 
     fun rows(mode: KeyboardMode, numberRowEnabled: Boolean = false): List<List<KeySpec>> = when (mode) {

@@ -6,6 +6,15 @@ import org.junit.Test
 
 class KeyboardGeometryTest {
     @Test
+    fun keyHeightScalesRowsWithoutChangingGutters() {
+        for (h in listOf(40, 48, 56)) {
+            val board = KeyboardLayouts.buildForView(KeyboardMode.LETTERS, 780f, 2f, true, h)
+            assertEquals(10f * (h + 8), board.height)
+            assertTrue(board.keys.all { it.height == 2f * h })
+        }
+    }
+
+    @Test
     fun capsMatchPhoneGrid() {
         val board = KeyboardLayouts.buildForView(KeyboardMode.LETTERS, 390f, 1f, false)
         assertEquals(224f, board.height)

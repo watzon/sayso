@@ -71,6 +71,14 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
             if (field && !value) cancelAllTouches()
             field = value
         }
+    var keyHeightDp = 48
+        set(value) {
+            if (field == value) return
+            field = value
+            keyboard = null
+            cancelAllTouches()
+            requestLayout()
+        }
     var numberRowEnabled = false
         set(value) {
             if (field == value) return
@@ -132,13 +140,13 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val rows = KeyboardLayouts.rows(mode, numberRowEnabled).size
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dp(rows * KeyboardLayouts.ROW_PITCH_DP.toFloat()).roundToInt() + paddingBottom)
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), dp(rows * KeyboardLayouts.pitch(keyHeightDp).toFloat()).roundToInt() + paddingBottom)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         if (width == 0 || (!changed && keyboard?.mode == mode)) return
         cancelAllTouches()
-        val built = KeyboardLayouts.buildForView(mode, width.toFloat(), density, numberRowEnabled)
+        val built = KeyboardLayouts.buildForView(mode, width.toFloat(), density, numberRowEnabled, keyHeightDp)
         keyboard = built
         listener.onKeyboardLaidOut(built)
         invalidate()

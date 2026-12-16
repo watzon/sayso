@@ -1,6 +1,5 @@
 package app.sayso.mobile.voice
 
-import app.sayso.mobile.engine.CloudStyleProvider
 import app.sayso.mobile.engine.DictationMode
 import app.sayso.mobile.engine.VoiceCore
 import app.sayso.mobile.engine.VoiceHistoryEntry
@@ -18,15 +17,9 @@ internal class VoicePipeline(
     private val policy: VoicePolicy,
 ) {
     val cloud = policy.cloudConfig(settings)
-    val style = if (settings.dictationMode == DictationMode.RAMBLER && configured()) {
+    val style = if (settings.dictationMode == DictationMode.RAMBLER && policy.cloudAllowed && settings.stylesConfigured) {
         ramblerStyle(core.styles(), settings.styleId)?.takeIf { styleApplies(it, cloud) }
     } else null
-
-    private fun configured() = when (cloud.styleProvider) {
-        CloudStyleProvider.OFF -> false
-        CloudStyleProvider.OPENAI_COMPATIBLE -> cloud.styleBaseUrl.isNotBlank() && cloud.styleModel.isNotBlank()
-        else -> cloud.styleApiKey.isNotBlank()
-    }
 
     fun local(raw: String, before: String, after: String): String =
         core.postProcess(raw, before, after, settings.dictationMode)

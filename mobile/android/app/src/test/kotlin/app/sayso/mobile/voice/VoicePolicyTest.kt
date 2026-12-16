@@ -49,6 +49,24 @@ class VoicePolicyTest {
     private val open = VoicePolicy(sensitive = false)
 
     @Test
+    fun localOnlyRequiresAnActiveModel() {
+        assertEquals(listOf(VoiceEngine.LOCAL), planEngines(VoiceEngineChoice.LOCAL, all, open))
+        assertTrue(planEngines(VoiceEngineChoice.LOCAL, all.copy(local = false), open).isEmpty())
+    }
+
+    @Test
+    fun stylesRequireUsableProviderSettings() {
+        fun visible(config: CloudConfig) = VoiceSettings(cloud = config).stylesConfigured
+        assertFalse(visible(CloudConfig.OFF))
+        val hosted = CloudConfig(styleProvider = CloudStyleProvider.ANTHROPIC)
+        assertFalse(visible(hosted))
+        assertTrue(visible(hosted.copy(styleApiKey = "k")))
+        val custom = CloudConfig(styleProvider = CloudStyleProvider.OPENAI_COMPATIBLE, styleBaseUrl = "https://example.org")
+        assertFalse(visible(custom))
+        assertTrue(visible(custom.copy(styleModel = "custom")))
+    }
+
+    @Test
     fun autoPrefersTheLocalModelThenTheSystemRecognizer() {
         assertEquals(listOf(VoiceEngine.LOCAL, VoiceEngine.SYSTEM), planEngines(VoiceEngineChoice.AUTO, all, open))
     }
