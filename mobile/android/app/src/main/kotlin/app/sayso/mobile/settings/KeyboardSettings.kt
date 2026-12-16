@@ -14,19 +14,21 @@ data class KeyboardSettings(
     val doubleSpacePeriod: Boolean = true,
     val swipeTypingEnabled: Boolean = true,
     val numberRowEnabled: Boolean = false,
+    val sound: Boolean = false,
     val diagnostics: Boolean = false,
 ) {
     fun enginePreferences() = EnginePreferences(autocorrect, nextWordPrediction)
 }
 
 /** Settings written by the companion app and read by the keyboard each time it opens. */
-class KeyboardSettingsStore(context: Context) {
-    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+class KeyboardSettingsStore internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences("keyboard", Context.MODE_PRIVATE))
 
     fun load(): KeyboardSettings {
         val defaults = KeyboardSettings()
         return KeyboardSettings(
             haptics = prefs.getBoolean(HAPTICS, defaults.haptics),
+            sound = prefs.getBoolean(SOUND, defaults.sound),
             autocorrect = enumOr(prefs.getString(AUTOCORRECT, null), defaults.autocorrect),
             nextWordPrediction = prefs.getBoolean(NEXT_WORD, defaults.nextWordPrediction),
             doubleSpacePeriod = prefs.getBoolean(DOUBLE_SPACE_PERIOD, defaults.doubleSpacePeriod),
@@ -39,6 +41,7 @@ class KeyboardSettingsStore(context: Context) {
     fun save(settings: KeyboardSettings) {
         prefs.edit {
             putBoolean(HAPTICS, settings.haptics)
+            putBoolean(SOUND, settings.sound)
             putString(AUTOCORRECT, settings.autocorrect.name)
             putBoolean(NEXT_WORD, settings.nextWordPrediction)
             putBoolean(DOUBLE_SPACE_PERIOD, settings.doubleSpacePeriod)
@@ -53,6 +56,7 @@ class KeyboardSettingsStore(context: Context) {
 
     private companion object {
         const val HAPTICS = "haptics"
+        const val SOUND = "sound"
         const val AUTOCORRECT = "autocorrect"
         const val NEXT_WORD = "next_word_prediction"
         const val DOUBLE_SPACE_PERIOD = "double_space_period"
