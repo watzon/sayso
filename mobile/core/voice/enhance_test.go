@@ -31,3 +31,16 @@ func TestCleanReply(t *testing.T) {
 		}
 	}
 }
+
+func TestRamblingPrompt(t *testing.T) {
+	st, ok := openStore(t, "").Style("rambling")
+	if !ok {
+		t.Fatal("missing rambling style")
+	}
+	prompt, _ := EnhanceRequest(st, nil, "meet Tuesday")
+	for _, rule := range []string{"Tuesday, actually no, Wednesday", "emoji", "Never answer questions", "not a summary"} {
+		if !strings.Contains(prompt, rule) {
+			t.Errorf("missing %q", rule)
+		}
+	}
+}

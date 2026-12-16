@@ -34,6 +34,12 @@ type Dictionary struct {
 // the text, from the text before and after the cursor. An empty or blank
 // transcript gives "".
 func PostProcess(raw, before, after string, d Dictionary) string {
+	return PostProcessMode(raw, before, after, d, false)
+}
+
+// PostProcessMode applies spoken commands in either mode. Rambler also edits
+// false starts locally, without reading history or calling a provider.
+func PostProcessMode(raw, before, after string, d Dictionary, rambler bool) string {
 	text := strings.TrimSpace(raw)
 	if text == "" {
 		return ""
@@ -42,19 +48,17 @@ func PostProcess(raw, before, after string, d Dictionary) string {
 		text, _ = textrules.NewReplacer(d.Replacements).Apply(text)
 	}
 	text = respell(text, d.Words)
-	text = strings.TrimSpace(textrules.SpokenPunctuation(text))
+	words := commands(text)
+	if rambler {
+		words = cleanSpeech(words)
+	}
+	text = render(words, before, d)
 	if text == "" {
 		return ""
 	}
-	startsSentence := textrules.SentenceStart(before)
-	switch {
-	case startsSentence && d.Autocap:
-		text = textrules.CapitalizeFirst(text)
-	case !startsSentence:
-		text = lowerFirstWord(text, d.Spelling)
-	}
+	explicitPeriod := words[len(words)-1].mark == "."
 	next, _ := utf8.DecodeRuneInString(strings.TrimLeft(after, " \t"))
-	if (wordRune(next) || textrules.AttachesLeft(next)) && strings.HasSuffix(text, ".") && !strings.HasSuffix(text, "..") {
+	if !explicitPeriod && (wordRune(next) || textrules.AttachesLeft(next)) && strings.HasSuffix(text, ".") && !strings.HasSuffix(text, "..") {
 		// The recognizer ends every utterance with a period; before more
 		// text or a mark it would split the sentence or double the mark.
 		text = strings.TrimSuffix(text, ".")
@@ -69,19 +73,23 @@ func spaced(text, before, after string) string {
 	last, _ := utf8.DecodeLastRuneInString(text)
 	prev, _ := utf8.DecodeLastRuneInString(before)
 	next, _ := utf8.DecodeRuneInString(after)
-	if before != "" && !unicode.IsSpace(prev) && !opens(prev) && !textrules.AttachesLeft(first) && !unicode.IsSpace(first) {
+	if before != "" && !unicode.IsSpace(prev) && !opens(prev) && !attaches(first) && !unicode.IsSpace(first) {
 		text = " " + text
 	}
-	if after != "" && !unicode.IsSpace(next) && !textrules.AttachesLeft(next) && !unicode.IsSpace(last) && !opens(last) {
+	if after != "" && !unicode.IsSpace(next) && !attaches(next) && !unicode.IsSpace(last) && !opens(last) {
 		text += " "
 	}
 	return text
 }
 
+func attaches(r rune) bool {
+	return textrules.AttachesLeft(r) || strings.ContainsRune("”’]}-/", r)
+}
+
 // opens reports whether r is a mark the next word joins with no space.
 func opens(r rune) bool {
 	switch r {
-	case '(', '[', '{', '"', '“', '‘', '¿', '¡', '/', '#', '@':
+	case '(', '[', '{', '"', '“', '‘', '¿', '¡', '/', '#', '@', '$', '-':
 		return true
 	}
 	return false

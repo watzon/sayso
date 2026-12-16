@@ -174,6 +174,17 @@ func entryFields(e Entry) []string {
 
 // ---- Styles ----
 
+func mobileStyle(b styles.Builtin) Style {
+	if b.ID == "rambling" {
+		b.Prompt += "\n\nRemove stutters and hesitation sounds. Keep literal uses such as \"I like it\" and \"it looks like rain\". " +
+			"When the speaker changes their mind, replace just the corrected phrase, keeping the rest of the sentence. " +
+			"For \"meet Tuesday, actually no, Wednesday at three, wait no, four\", write \"Meet Wednesday at 4.\" " +
+			"Respect dictated punctuation and line breaks. Only turn a name into an emoji when the speaker says emoji. " +
+			"Preserve uncertainty, negations, and the original language."
+	}
+	return Style{ID: b.ID, Name: b.Name, Prompt: b.Prompt, BuiltIn: true}
+}
+
 // Styles are the built-in styles, then the custom ones in the order they
 // were added.
 func (s *Store) Styles() []Style {
@@ -181,7 +192,7 @@ func (s *Store) Styles() []Style {
 	defer s.mu.Unlock()
 	out := make([]Style, 0, len(styles.Builtins)+len(s.custom))
 	for _, b := range styles.Builtins {
-		out = append(out, Style{ID: b.ID, Name: b.Name, Prompt: b.Prompt, BuiltIn: true})
+		out = append(out, mobileStyle(b))
 	}
 	return append(out, s.custom...)
 }
@@ -189,7 +200,7 @@ func (s *Store) Styles() []Style {
 // Style is the built-in or custom style with id.
 func (s *Store) Style(id string) (Style, bool) {
 	if b, ok := styles.Find(id); ok {
-		return Style{ID: b.ID, Name: b.Name, Prompt: b.Prompt, BuiltIn: true}, true
+		return mobileStyle(b), true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
