@@ -55,6 +55,33 @@ class KeyboardLayoutsTest {
     }
 
     @Test
+    fun numberRowMovesEveryKeyOneRowAndMatchesEngineBounds() {
+        val tall = KeyboardLayouts.build(KeyboardMode.LETTERS, 1000f, 500f, 10f, 20f, numberRowEnabled = true)
+        val digits = tall.keys.take(10)
+        assertEquals("1234567890", digits.joinToString("") { it.spec.label })
+        for (digit in digits) {
+            assertEquals(KeyKind.CHARACTER, digit.spec.kind)
+            assertEquals(digit, tall.keyAt(digit.centerX, 50f))
+        }
+        assertEquals(board.keys.map { it.copy(top = it.top + 100f, bottom = it.bottom + 100f) }, tall.keys.drop(10))
+        val layout = tall.engineLayout()
+        assertEquals(500f, layout.height)
+        assertEquals(26, layout.keys.size)
+        for (k in layout.keys) {
+            val drawn = tall.keys.single { it.spec.code == k.code }
+            assertEquals(listOf(drawn.left, drawn.top, drawn.right, drawn.bottom), listOf(k.left, k.top, k.right, k.bottom))
+            assertEquals(drawn, tall.keyAt(k.centerX, k.centerY))
+        }
+    }
+
+    @Test
+    fun numberRowDoesNotDuplicateDigitsOrChangeSymbols() {
+        for (mode in listOf(KeyboardMode.SYMBOLS, KeyboardMode.SYMBOLS_MORE)) {
+            assertEquals(KeyboardLayouts.rows(mode), KeyboardLayouts.rows(mode, numberRowEnabled = true))
+        }
+    }
+
+    @Test
     fun vowelsHaveAccentsOnLongPress() {
         assertTrue("é" in key("e").spec.longPress)
         assertTrue(key("q").spec.longPress.isEmpty())

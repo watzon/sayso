@@ -28,6 +28,7 @@ import app.sayso.mobile.keyboard.Keyboard
 import app.sayso.mobile.keyboard.KeyboardMode
 import app.sayso.mobile.keyboard.ShiftState
 import app.sayso.mobile.keyboard.TextEditor
+import app.sayso.mobile.keyboard.canSwipe
 import app.sayso.mobile.keyboard.editorFlagsFor
 import app.sayso.mobile.keyboard.imeActionFor
 import app.sayso.mobile.keyboard.isMultiLine
@@ -187,6 +188,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     // The keyboard may record only while it is on screen.
     override fun onFinishInputView(finishingInput: Boolean) {
+        keyboardView.cancelAllTouches()
         voice.cancel()
         super.onFinishInputView(finishingInput)
     }
@@ -194,7 +196,10 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // A dictation belongs to the field it started in.
-        if (!restarting) voice.cancel()
+        if (!restarting) {
+            keyboardView.cancelAllTouches()
+            voice.cancel()
+        }
         voice.undo.clear()
         settings = settingsStore.load()
         inputType = info.inputType
@@ -206,6 +211,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
         applyPalette(KeyboardPalette.forUiMode(resources.configuration.uiMode))
         keyboardView.hapticsEnabled = settings.haptics
+        keyboardView.numberRowEnabled = settings.numberRowEnabled
         doubleSpace.enabled = settings.doubleSpacePeriod
         keyboardView.enterLabel = imeAction.label
         keyboardView.mode = initialMode(flags)
@@ -258,6 +264,17 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         val char = code.toChar()
         doubleSpace.reset()
         session?.insert((if (shift.isUpperCase) char.uppercaseChar() else char).toString())
+        shift.onLetter()
+        revertWord = null
+        voice.undo.clear()
+        afterEdit()
+    }
+
+    override fun onSwipe(trace: FloatArray, pointCount: Int) {
+        val s = session ?: return
+        if (!settings.canSwipe(flags, emojiSearching)) return
+        if (!s.applySwipe(engine, trace, pointCount, shift.isUpperCase)) return
+        doubleSpace.reset()
         shift.onLetter()
         revertWord = null
         voice.undo.clear()
@@ -411,6 +428,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         topRow.visibility = View.GONE
         emojiSearch.open()
         emojiSearch.visibility = View.VISIBLE
+        keyboardView.swipeTypingEnabled = false
     }
 
     /** Shows the dictation strip over the suggestions while a dictation runs or its error shows. */
@@ -431,6 +449,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
      */
     private fun showEmoji(show: Boolean) {
         emojiSearch.visibility = View.GONE
+        keyboardView.swipeTypingEnabled = settings.canSwipe(flags, emojiSearching)
         val coverStrip = show && voice.machine.state == VoiceState.Idle
         if (show) {
             val stripHeight = if (coverStrip) topRow.height else 0

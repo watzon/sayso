@@ -1,6 +1,7 @@
 package app.sayso.mobile.keyboard
 
 import app.sayso.mobile.engine.CommitAction
+import app.sayso.mobile.engine.TypingEngine
 import app.sayso.mobile.engine.isWordChar
 
 /** The few editor operations the keyboard uses. The IME backs it with an InputConnection. */
@@ -46,6 +47,13 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
         expectedCursor += delta
         pending.addLast(expectedCursor)
         if (pending.size > MAX_PENDING) pending.removeFirst()
+    }
+
+    fun applySwipe(engine: TypingEngine, trace: FloatArray, pointCount: Int, shifted: Boolean): Boolean {
+        val action = engine.onSwipe(trace, pointCount, shifted)
+        if (action.text.isEmpty() && action.deleteBefore == 0) return false
+        apply(action)
+        return true
     }
 
     fun apply(action: CommitAction) {

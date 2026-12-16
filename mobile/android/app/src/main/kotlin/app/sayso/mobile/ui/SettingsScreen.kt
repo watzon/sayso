@@ -46,6 +46,12 @@ fun SettingsScreen(
         Toggle("Haptic feedback", "A short vibration on each key press.", settings.haptics) {
             onChange(settings.copy(haptics = it))
         }
+        Toggle("Swipe typing", "Slide across letters to type a word.", settings.swipeTypingEnabled) {
+            onChange(settings.copy(swipeTypingEnabled = it))
+        }
+        Toggle("Number row", "Show digits above the letters.", settings.numberRowEnabled) {
+            onChange(settings.copy(numberRowEnabled = it))
+        }
         Choice(
             title = "Autocorrect",
             hint = "Strict corrects only when one word is a clear winner.",

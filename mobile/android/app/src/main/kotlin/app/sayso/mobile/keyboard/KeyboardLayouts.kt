@@ -56,8 +56,9 @@ object KeyboardLayouts {
         'o' to "òóôöõøœō", 's' to "ßśš", 'u' to "ùúûüū", 'y' to "ýÿ", 'z' to "žźż",
     )
 
-    fun rows(mode: KeyboardMode): List<List<KeySpec>> = when (mode) {
-        KeyboardMode.LETTERS -> listOf(
+    fun rows(mode: KeyboardMode, numberRowEnabled: Boolean = false): List<List<KeySpec>> = when (mode) {
+        KeyboardMode.LETTERS -> listOfNotNull(
+            if (numberRowEnabled) chars("1234567890") else null,
             letters("qwertyuiop"),
             letters("asdfghjkl"),
             listOf(KeySpec(KeyCodes.SHIFT, "shift", KeyKind.SHIFT, 1.5f)) + letters("zxcvbnm") + backspace(),
@@ -81,8 +82,8 @@ object KeyboardLayouts {
      * Lays out [mode] in a [width] x [height] area. Every row is scaled by the
      * widest row; shorter rows are centered.
      */
-    fun build(mode: KeyboardMode, width: Float, height: Float, gapX: Float, gapY: Float): Keyboard {
-        val rows = rows(mode)
+    fun build(mode: KeyboardMode, width: Float, height: Float, gapX: Float, gapY: Float, numberRowEnabled: Boolean = false): Keyboard {
+        val rows = rows(mode, numberRowEnabled)
         val units = rows.maxOf { row -> row.sumOf { it.width.toDouble() } }.toFloat()
         val unitWidth = width / units
         val rowHeight = height / rows.size

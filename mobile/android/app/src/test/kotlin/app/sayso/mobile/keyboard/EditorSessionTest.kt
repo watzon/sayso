@@ -1,6 +1,8 @@
 package app.sayso.mobile.keyboard
 
 import app.sayso.mobile.engine.CommitAction
+import app.sayso.mobile.engine.FakeTypingEngine
+import app.sayso.mobile.engine.TypingEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +27,32 @@ private class FakeEditor(initial: String = "") : TextEditor {
 }
 
 class EditorSessionTest {
+    @Test
+    fun swipeAppliesOnlyTheEngineEditAndIgnoresRejection() {
+        val editor = FakeEditor("hi ")
+        val session = EditorSession(editor, 3)
+        val stroke = SwipeTrace()
+        val board = KeyboardLayouts.build(KeyboardMode.LETTERS, 1000f, 500f, 10f, 20f, true)
+        val q = board.keyAt(50f, 150f)!!
+        stroke.begin(q, 50f, 150f, 100, 1)
+        stroke.add(150f, 150f, 150)
+        stroke.add(250f, 150f, 200)
+        assertTrue(stroke.active)
+        val engine = object : TypingEngine by FakeTypingEngine() {
+            override fun onSwipe(trace: FloatArray, pointCount: Int, shifted: Boolean): CommitAction {
+                assertTrue(trace === stroke.points)
+                assertEquals(3, pointCount)
+                return if (shifted) CommitAction(1, " There") else CommitAction(0, "")
+            }
+        }
+        assertFalse(session.applySwipe(engine, stroke.points, stroke.count, shifted = false))
+        assertEquals(0, editor.batches)
+        assertTrue(session.applySwipe(engine, stroke.points, stroke.count, shifted = true))
+        assertEquals(1, editor.batches)
+        assertEquals("hi There", editor.text.toString())
+        assertEquals(8, session.expectedCursor)
+    }
+
     @Test
     fun autocorrectReplacesTheWordAndAddsTheSeparatorInOneBatch() {
         val editor = FakeEditor("I said teh")

@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.graphics.withClip
 import app.sayso.mobile.engine.Diagnostics
 import app.sayso.mobile.keyboard.Key
 import app.sayso.mobile.keyboard.KeyCodes
@@ -18,12 +19,14 @@ import app.sayso.mobile.keyboard.Keyboard
 import app.sayso.mobile.keyboard.KeyboardLayouts
 import app.sayso.mobile.keyboard.KeyboardMode
 import app.sayso.mobile.keyboard.Shift
+import app.sayso.mobile.keyboard.SwipeTrace
 import kotlin.math.abs
 import kotlin.math.hypot
 
 interface KeyboardActionListener {
     /** A letter key was tapped at the given point. The engine decides which letter it was. */
     fun onLetter(key: Key, x: Float, y: Float, timeMs: Long)
+    fun onSwipe(trace: FloatArray, pointCount: Int)
     fun onText(text: String)
     fun onSpecialKey(code: Int, timeMs: Long)
     fun onSpace()
@@ -56,18 +59,31 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     var diagnostics: Diagnostics? = null
         set(value) { field = value; invalidate() }
 
+    var swipeTypingEnabled = false
+        set(value) {
+            if (field && !value) cancelAllTouches()
+            field = value
+        }
+    var numberRowEnabled = false
+        set(value) {
+            if (field == value) return
+            field = value
+            cancelAllTouches()
+            requestLayout()
+        }
+
     var mode: KeyboardMode = KeyboardMode.LETTERS
         set(value) {
             if (field == value) return
             field = value
             cancelAllTouches()
-            relayout()
+            requestLayout()
         }
 
     var keyboard: Keyboard? = null
         private set
 
-    private val rowHeight = dp(54f)
+    private val rowHeight = dp(54f).toInt()
     private val gapX = dp(6f)
     private val gapY = dp(10f)
     private val radius = dp(6f)
@@ -82,12 +98,15 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     private val rect = RectF()
     private val path = Path()
 
+    private val trail = Paint(stroke).apply { strokeWidth = dp(5f) }
+    private val trace = SwipeTrace()
     private val pointers = HashMap<Int, Pointer>()
 
-    private enum class Phase { PRESSED, ACCENTS, TRACKPAD, REPEAT, WORD_DELETE, DONE }
+    private enum class Phase { PRESSED, SWIPING, ACCENTS, TRACKPAD, REPEAT, WORD_DELETE, DONE }
 
     private inner class Pointer(val key: Key, val downX: Float, val downY: Float, val downTime: Long) {
         var phase = Phase.PRESSED
+        var tracing = false
         var accents: List<String> = emptyList()
         var accentIndex = 0
         var trackX = downX
@@ -103,15 +122,14 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val rows = KeyboardLayouts.rows(mode).size
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (rows * rowHeight).toInt() + paddingBottom)
+        val rows = KeyboardLayouts.rows(mode, numberRowEnabled).size
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), rows * rowHeight + paddingBottom)
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = relayout()
-
-    private fun relayout() {
-        if (width == 0) return
-        val built = KeyboardLayouts.build(mode, width.toFloat(), (height - paddingBottom).toFloat(), gapX, gapY)
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (width == 0 || (!changed && keyboard?.mode == mode)) return
+        cancelAllTouches()
+        val built = KeyboardLayouts.build(mode, width.toFloat(), (height - paddingBottom).toFloat(), gapX, gapY, numberRowEnabled)
         keyboard = built
         listener.onKeyboardLaidOut(built)
         invalidate()
@@ -123,20 +141,30 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         val index = event.actionIndex
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                // A new finger commits any key still held by another, so fast rolling input keeps its order.
-                for (p in pointers.values) if (p.phase == Phase.PRESSED) commit(p)
+                // Once a stroke owns the keyboard, ignore stray fingers until it finishes.
+                if (pointers.values.any { it.phase == Phase.SWIPING }) return true
+                // A new finger commits the held key first. Its callback may change the layout.
+                pointers.values.firstOrNull { it.phase == Phase.PRESSED }?.let { commit(it) }
+                if (board.mode != mode) return true
                 val x = event.getX(index)
                 val y = event.getY(index)
                 val key = board.keyAt(x, y) ?: return true
                 val pointer = Pointer(key, x, y, event.eventTime)
+                pointer.tracing = swipeTypingEnabled && trace.begin(key, x, y, event.eventTime, event.pointerCount)
                 pointers[event.getPointerId(index)] = pointer
                 onDown(pointer)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-                pointers[event.getPointerId(i)]?.let { onMove(it, event.getX(i), event.getY(i)) }
+                pointers[event.getPointerId(i)]?.let {
+                    sampleSwipe(it, event, i)
+                    onMove(it, event.getX(i), event.getY(i))
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                pointers.remove(event.getPointerId(index))?.let { onUp(it) }
+                pointers.remove(event.getPointerId(index))?.let {
+                    sampleSwipe(it, event, index)
+                    onUp(it)
+                }
             }
             MotionEvent.ACTION_CANCEL -> cancelAllTouches()
         }
@@ -151,6 +179,18 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
             KeyKind.BACKSPACE -> { listener.onBackspace(); postDelayed(p.repeat, LONG_PRESS_MS) }
             KeyKind.SPACE -> postDelayed(p.longPress, LONG_PRESS_MS)
             else -> if (p.key.spec.longPress.isNotEmpty()) postDelayed(p.longPress, LONG_PRESS_MS)
+        }
+    }
+
+    private fun sampleSwipe(p: Pointer, event: MotionEvent, index: Int) {
+        if (!p.tracing || (p.phase != Phase.PRESSED && p.phase != Phase.SWIPING)) return
+        for (i in 0 until event.historySize) {
+            trace.add(event.getHistoricalX(index, i), event.getHistoricalY(index, i), event.getHistoricalEventTime(i))
+        }
+        trace.add(event.getX(index), event.getY(index), event.eventTime)
+        if (trace.active && p.phase == Phase.PRESSED) {
+            removeCallbacks(p.longPress)
+            p.phase = Phase.SWIPING
         }
     }
 
@@ -183,7 +223,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
                 val cell = popup.width() / p.accents.size
                 p.accentIndex = ((x - popup.left) / cell).toInt().coerceIn(0, p.accents.lastIndex)
             }
-            Phase.DONE -> Unit
+            Phase.SWIPING, Phase.DONE -> Unit
         }
     }
 
@@ -199,6 +239,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         removeCallbacks(p.repeat)
         when (p.phase) {
             Phase.PRESSED -> commit(p)
+            Phase.SWIPING -> listener.onSwipe(trace.points, trace.count)
             Phase.ACCENTS -> listener.onText(cased(p.accents[p.accentIndex]))
             else -> Unit
         }
@@ -232,7 +273,7 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         invalidateWithPopups()
     }
 
-    private fun cancelAllTouches() {
+    fun cancelAllTouches() {
         for (p in pointers.values) {
             removeCallbacks(p.longPress)
             removeCallbacks(p.repeat)
@@ -261,15 +302,30 @@ class KeyboardView(context: Context, private val listener: KeyboardActionListene
         // Not drawColor: the parents do not clip children, so it would paint over the strip above.
         fill.color = palette.ground
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-        val pressed = pointers.values.filter { it.phase != Phase.DONE }.map { it.key }.toSet()
+        val pressed = pointers.values.filter { it.phase != Phase.DONE && it.phase != Phase.SWIPING }.map { it.key }.toSet()
         for (key in board.keys) drawKey(canvas, key, key in pressed)
         diagnostics?.let { drawDiagnostics(canvas, it) }
         for (p in pointers.values) {
             when {
+                p.phase == Phase.SWIPING -> drawTrail(canvas)
                 p.phase == Phase.ACCENTS -> drawAccents(canvas, p)
                 p.phase == Phase.PRESSED && (p.key.spec.kind == KeyKind.LETTER || p.key.spec.kind == KeyKind.CHARACTER) -> drawPreview(canvas, p.key)
             }
         }
+    }
+
+    private fun drawTrail(canvas: Canvas) {
+        val points = trace.points
+        val end = (trace.count - 1) * 3
+        path.rewind()
+        path.moveTo(points[0], points[1])
+        for (i in 3 until end step 3) {
+            path.quadTo(points[i], points[i + 1], (points[i] + points[i + 3]) / 2f, (points[i + 1] + points[i + 4]) / 2f)
+        }
+        path.lineTo(points[end], points[end + 1])
+        trail.color = palette.accent
+        trail.alpha = 200
+        canvas.withClip(0, 0, width, height) { drawPath(path, trail) }
     }
 
     private fun drawKey(canvas: Canvas, key: Key, pressed: Boolean) {
