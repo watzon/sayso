@@ -133,7 +133,7 @@ object VoiceSettingsCodec {
  * Voice settings in app-private SharedPreferences, written by the companion
  * app and read by the keyboard when a dictation starts. API keys are in a
  * second file so a settings export or log of the first never holds them;
- * the app sets allowBackup="false", so neither leaves the device.
+ * backup and transfer rules exclude both preference files.
  */
 class VoiceSettingsStore(context: Context) : VoiceSettingsRepository {
     private val app = context.applicationContext
