@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Only if you did not copy something new in the meantime."
     trailing_space: "Add a space after the text"
     trailing_space_detail: "Your next dictation starts as a new word. Text that ends with a line break gets no space."
+    warn_before_app_switch: "Warn before inserting in another app"
+    warn_before_app_switch_detail: "If you switch apps while dictating, hold the text until you switch back or click Insert here."
     type_in_apps: "Type instead of paste in these apps"
     type_in_apps_detail: "For apps that block paste. Slower for long text."
     remove_app: "Remove %{name}"

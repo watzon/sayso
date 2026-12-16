@@ -132,6 +132,8 @@ type machineDictation struct {
 	starts int
 }
 
+func (d *machineDictation) ConfirmInsert(dictation.State) { d.handle(dictation.EvConfirmInsert) }
+
 func (d *machineDictation) handle(k dictation.EventKind) {
 	for _, fx := range d.m.Handle(dictation.Event{Kind: k}, d.now) {
 		if fx.Kind == dictation.FxStartCapture {

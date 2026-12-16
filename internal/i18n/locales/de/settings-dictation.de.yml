@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Nur, wenn du in der Zwischenzeit nichts Neues kopiert hast."
     trailing_space: "Leerzeichen nach dem Text einfügen"
     trailing_space_detail: "Dein nächstes Diktat beginnt als neues Wort. Text, der mit einem Zeilenumbruch endet, bekommt kein Leerzeichen."
+    warn_before_app_switch: "Vor dem Einfügen in einer anderen App warnen"
+    warn_before_app_switch_detail: "Wenn du beim Diktieren die App wechselst, wird der Text gehalten, bis du zurückwechselst oder auf „Hier einfügen“ klickst."
     type_in_apps: "In diesen Apps tippen statt einfügen"
     type_in_apps_detail: "Für Apps, die das Einfügen blockieren. Bei langem Text langsamer."
     remove_app: "%{name} entfernen"
