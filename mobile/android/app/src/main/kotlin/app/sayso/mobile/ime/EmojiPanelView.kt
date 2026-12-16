@@ -6,9 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Typeface
-import android.os.Handler
-import android.os.Looper
 import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
@@ -17,15 +14,15 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.sayso.mobile.R
 import app.sayso.mobile.emoji.Emoji
-import app.sayso.mobile.emoji.EmojiCatalog
 import app.sayso.mobile.emoji.EmojiCategory
 import app.sayso.mobile.emoji.EmojiGrid
 import app.sayso.mobile.emoji.EmojiGridItem
 
 /**
  * The emoji keyboard: category tabs, a recycled grid of every emoji the font
- * can draw (recent ones first), and a bar with ABC, search, and delete. Hold
+ * can draw (recent ones first), and a bar with keyboard, search, and delete. Hold
  * an emoji with skin tones to pick one; the grid then shows that tone.
  */
 @SuppressLint("ViewConstructor")
@@ -44,13 +41,12 @@ class EmojiPanelView(
         set(value) {
             field = value
             setBackgroundColor(value.ground)
-            tabs.invalidate()
-            bar.invalidate()
+            tabs.update()
+            bar.palette = value
             picker.invalidate()
             for (i in 0 until recycler.childCount) recycler.getChildAt(i).invalidate()
         }
 
-    private var catalog: EmojiCatalog? = null
     private var grid = EmojiGrid(emptyList(), emptyMap())
     private var active = EmojiCategory.SMILEYS
 
@@ -59,14 +55,14 @@ class EmojiPanelView(
         it.textSize = dp(27f)
     }
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
-        it.textSize = dp(12f) * resources.configuration.fontScale
-        it.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        it.textSize = dp(15f) * resources.configuration.fontScale
+        it.typeface = resources.getFont(R.font.instrumentsans_semibold)
     }
 
     private val tabs = Tabs()
-    private val bar = Bar()
+    private val bar = EmojiInputStrip(context, onLetters, onBackspace, onSearch)
     private val picker = TonePicker()
-    private val layoutManager = GridLayoutManager(context, COLUMNS_MIN)
+    private val layoutManager = GridLayoutManager(context, 8)
     private val adapter = Adapter()
     private val recycler = RecyclerView(context).apply {
         layoutManager = this@EmojiPanelView.layoutManager
@@ -77,7 +73,7 @@ class EmojiPanelView(
         recycledViewPool.setMaxRecycledViews(TYPE_CELL, 96)
         overScrollMode = OVER_SCROLL_NEVER
         clipToPadding = false
-        setPadding(dp(4f).toInt(), 0, dp(4f).toInt(), 0)
+        setPadding(dp(12f).toInt(), 0, dp(12f).toInt(), 0)
     }
 
     init {
@@ -90,20 +86,20 @@ class EmojiPanelView(
                 val first = layoutManager.findFirstVisibleItemPosition()
                 // At the very end the last category may be too short to reach the top.
                 val position = if (!view.canScrollVertically(1)) grid.items.size - 1 else first
-                grid.categoryAt(position)?.let { setActive(it) }
+                grid.categoryAt(position)?.let { if (it != active) setActive(it) }
             }
         })
         recycler.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) {
-                val columns = ((right - left) / dp(CELL_DP)).toInt().coerceAtLeast(COLUMNS_MIN)
+                val columns = emojiColumns(right - left, density)
                 if (columns != layoutManager.spanCount) recycler.post { layoutManager.spanCount = columns }
             }
         }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(tabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42f).toInt()))
+            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(59f).toInt()))
+            addView(tabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(51f).toInt()))
             addView(recycler, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46f).toInt()))
         }
         addView(column, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(picker, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -114,7 +110,6 @@ class EmojiPanelView(
     fun open() {
         picker.visibility = GONE
         store.catalog { c ->
-            catalog = c
             grid = EmojiGrid.build(c, store.recents.items, store.tones)
             @SuppressLint("NotifyDataSetChanged")
             adapter.notifyDataSetChanged()
@@ -124,9 +119,8 @@ class EmojiPanelView(
     }
 
     private fun setActive(category: EmojiCategory) {
-        if (category == active) return
         active = category
-        tabs.invalidate()
+        tabs.update()
     }
 
     private fun jumpTo(category: EmojiCategory) {
@@ -157,7 +151,7 @@ class EmojiPanelView(
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val view = if (viewType == TYPE_HEADER) Header() else EmojiCell()
-            val height = if (viewType == TYPE_HEADER) dp(28f) else dp(CELL_DP)
+            val height = if (viewType == TYPE_HEADER) dp(27f) else dp(48f)
             view.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height.toInt())
             return object : RecyclerView.ViewHolder(view) {}
         }
@@ -174,14 +168,15 @@ class EmojiPanelView(
         private var title = ""
 
         fun bind(category: EmojiCategory) {
-            title = category.title
+            title = if (category == EmojiCategory.RECENT) "Recently used" else category.title
+            contentDescription = title
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
-            labelPaint.color = palette.graphite
-            labelPaint.textAlign = Paint.Align.LEFT
-            canvas.drawText(title, dp(8f), height - dp(8f), labelPaint)
+            labelPaint.color = palette.ink
+            val baseline = dp(12f) - (labelPaint.ascent() + labelPaint.descent()) / 2f
+            canvas.drawText(title, dp(8f), baseline, labelPaint)
         }
     }
 
@@ -232,101 +227,43 @@ class EmojiPanelView(
         }
     }
 
-    private inner class Tabs : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val icon = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
-            it.textAlign = Paint.Align.CENTER
-            it.textSize = dp(19f)
-        }
-        private val rect = RectF()
-        private val categories = EmojiCategory.entries
-
-        override fun onDraw(canvas: Canvas) {
-            paint.color = palette.ground
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            val w = width.toFloat() / categories.size
-            val baseline = height / 2f - (icon.ascent() + icon.descent()) / 2f
-            categories.forEachIndexed { i, c ->
-                val cx = (i + 0.5f) * w
-                val selected = c == active
-                if (selected) {
-                    paint.color = palette.accentWash
-                    rect.set(cx - dp(17f), dp(4f), cx + dp(17f), height - dp(4f))
-                    canvas.drawRoundRect(rect, dp(10f), dp(10f), paint)
-                }
-                icon.alpha = when {
-                    selected -> 255
-                    c in grid.starts -> 150
-                    else -> 60
-                }
-                canvas.drawText(c.icon, cx, baseline, icon)
-            }
-            paint.color = palette.rule
-            canvas.drawRect(0f, height - dp(1f), width.toFloat(), height.toFloat(), paint)
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                val i = (event.x / (width.toFloat() / categories.size)).toInt().coerceIn(0, categories.size - 1)
-                jumpTo(categories[i])
-            }
-            return true
-        }
-    }
-
-    private inner class Bar : View(context) {
-        private val face = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
-            it.textAlign = Paint.Align.CENTER
-            it.textSize = dp(15f) * resources.configuration.fontScale
-            it.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        private val rect = RectF()
-        private val buttonWidth get() = dp(72f)
-        private val repeat = Handler(Looper.getMainLooper())
-        private var repeated = false
-        private val repeater = object : Runnable {
-            override fun run() {
-                repeated = true
-                onBackspace()
-                repeat.postDelayed(this, REPEAT_MS)
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            face.color = palette.modifierKey
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), face)
-            text.color = palette.ink
-            val baseline = height / 2f - (text.ascent() + text.descent()) / 2f
-            canvas.drawText("ABC", buttonWidth / 2, baseline, text)
-            canvas.drawText("⌫", width - buttonWidth / 2, baseline, text)
-            face.color = palette.key
-            rect.set(buttonWidth, dp(7f), width - buttonWidth, height - dp(7f))
-            canvas.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, face)
-            text.color = palette.graphite
-            canvas.drawText("Search emoji", rect.centerX(), baseline, text)
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            val onDelete = event.x > width - buttonWidth
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> if (onDelete) {
-                    repeated = false
-                    repeat.postDelayed(repeater, REPEAT_DELAY_MS)
-                }
-                MotionEvent.ACTION_UP -> {
-                    repeat.removeCallbacks(repeater)
-                    when {
-                        event.x < buttonWidth -> onLetters()
-                        onDelete -> if (!repeated) onBackspace()
-                        else -> onSearch()
+    private inner class Tabs : LinearLayout(context) {
+        private val icons = linkedMapOf(
+            EmojiCategory.RECENT to "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+            EmojiCategory.SMILEYS to "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 14q4 5 8 0M9 9v1M15 9v1",
+            EmojiCategory.ANIMALS to "M4 19C1 4 14 8 21 3Q23 23 5 19M3 22l12-12",
+            EmojiCategory.FOOD to "M3 3v7q4 4 8 0V3M7 3v18M20 3q-6 4-5 12h5M20 3v18",
+            EmojiCategory.ACTIVITIES to "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2v20M5 5q7 7 0 14M19 5q-7 7 0 14",
+            EmojiCategory.TRAVEL to "M3 17V11l3-7h12l3 7v6zM3 11h18M6 14h1M17 14h1M5 17v3M19 17v3",
+            EmojiCategory.OBJECTS to "M9 17C9 14 5 14 5 9a7 7 0 1 1 14 0c0 5-4 5-4 8zM10 21h4",
+            EmojiCategory.SYMBOLS to "M12 21L4 13C-3 5 7 0 12 7C17 0 27 5 20 13z",
+            EmojiCategory.FLAGS to "M5 22V4q4-3 8 0t7 0v10q-3 3-7 0t-8 0",
+        ).mapValues { (category, path) ->
+            EmojiIcon(context, category.title, path, 21).apply {
+                setOnClickListener { jumpTo(category) }
+                if (category == EmojiCategory.SMILEYS) {
+                    tooltipText = EmojiCategory.PEOPLE.title
+                    setOnLongClickListener {
+                        jumpTo(EmojiCategory.PEOPLE)
+                        true
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> repeat.removeCallbacks(repeater)
+                addView(this, LinearLayout.LayoutParams(0, dp(42f).toInt(), 1f))
             }
-            return true
+        }
+
+        init {
+            setPadding(dp(8f).toInt(), dp(1f).toInt(), dp(8f).toInt(), 0)
+        }
+
+        fun update() {
+            val selected = if (active == EmojiCategory.PEOPLE) EmojiCategory.SMILEYS else active
+            for ((category, icon) in icons) {
+                icon.palette = this@EmojiPanelView.palette
+                icon.isSelected = category == selected
+                icon.isEnabled = category in grid.starts
+                icon.alpha = if (icon.isEnabled) 1f else 0.35f
+            }
         }
     }
 
@@ -335,33 +272,40 @@ class EmojiPanelView(
         private var emoji: Emoji? = null
         private val card = RectF()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val option get() = dp(44f)
+        private lateinit var sheet: EmojiToneLayout
 
         fun show(e: Emoji, cx: Float, cellTop: Float, cellHeight: Float) {
             emoji = e
-            val w = option * e.forms.size + dp(8f)
             // This view is GONE until now, so its own width is 0: place it within the panel's.
-            val left = tonePickerLeft(cx, w, this@EmojiPanelView.width.toFloat(), dp(4f))
-            val h = option + dp(8f)
-            val top = if (cellTop - h - dp(4f) >= 0) cellTop - h - dp(4f) else cellTop + cellHeight + dp(4f)
-            card.set(left, top, left + w, top + h)
+            sheet = EmojiToneLayout(this@EmojiPanelView.width.toFloat(), cx, e.forms.size, density)
+            val h = dp(56f)
+            val top = if (cellTop >= h) cellTop - h else cellTop + cellHeight
+            card.set(sheet.left, top, sheet.right, top + h)
             visibility = VISIBLE
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             val e = emoji ?: return
-            paint.color = palette.keyShadow
-            canvas.drawRoundRect(card.left, card.top + dp(2f), card.right, card.bottom + dp(2f), dp(12f), dp(12f), paint)
             paint.color = palette.key
-            canvas.drawRoundRect(card, dp(12f), dp(12f), paint)
+            paint.setShadowLayer(dp(12f), 0f, dp(3f), 0x33000000)
+            canvas.drawRoundRect(card, dp(16f), dp(16f), paint)
+            paint.clearShadowLayer()
             val chosen = store.tones.preferred(e)
             val baseline = card.centerY() - (emojiPaint.ascent() + emojiPaint.descent()) / 2f
             e.forms.forEachIndexed { i, form ->
-                val cx = card.left + dp(4f) + (i + 0.5f) * option
+                val cx = sheet.center(i)
                 if (form == chosen) {
+                    val half = sheet.option / 2 - dp(1f)
+                    val top = card.top + dp(7f)
+                    val bottom = card.bottom - dp(7f)
                     paint.color = palette.accentWash
-                    canvas.drawRoundRect(cx - option / 2 + dp(2f), card.top + dp(6f), cx + option / 2 - dp(2f), card.bottom - dp(6f), dp(8f), dp(8f), paint)
+                    canvas.drawRoundRect(cx - half, top, cx + half, bottom, dp(9f), dp(9f), paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = dp(2f)
+                    paint.color = palette.accent
+                    canvas.drawRoundRect(cx - half, top, cx + half, bottom, dp(9f), dp(9f), paint)
+                    paint.style = Paint.Style.FILL
                 }
                 emojiPaint.color = palette.ink
                 canvas.drawText(form, cx, baseline, emojiPaint)
@@ -373,7 +317,7 @@ class EmojiPanelView(
             if (event.actionMasked != MotionEvent.ACTION_UP) return true
             val e = emoji
             if (e != null && card.contains(event.x, event.y)) {
-                val i = ((event.x - card.left - dp(4f)) / option).toInt().coerceIn(0, e.forms.size - 1)
+                val i = sheet.indexAt(event.x)
                 val form = e.forms[i]
                 store.chooseTone(e, form)
                 store.used(form)
@@ -400,10 +344,6 @@ class EmojiPanelView(
     private companion object {
         const val TYPE_HEADER = 0
         const val TYPE_CELL = 1
-        const val CELL_DP = 46f
-        const val COLUMNS_MIN = 7
-        const val REPEAT_DELAY_MS = 400L
-        const val REPEAT_MS = 60L
     }
 }
 

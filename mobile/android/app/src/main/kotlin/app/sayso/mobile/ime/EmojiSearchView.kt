@@ -4,16 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.text.TextPaint
-import android.text.TextUtils
-import android.view.MotionEvent
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.sayso.mobile.R
 import app.sayso.mobile.emoji.Emoji
 
 /**
@@ -35,7 +34,8 @@ class EmojiSearchView(
         set(value) {
             field = value
             setBackgroundColor(value.ground)
-            queryRow.invalidate()
+            queryRow.palette = value
+            empty.setTextColor(value.graphite)
             for (i in 0 until results.childCount) results.getChildAt(i).invalidate()
         }
 
@@ -46,7 +46,7 @@ class EmojiSearchView(
 
     private val emojiPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
         it.textAlign = Paint.Align.CENTER
-        it.textSize = dp(26f)
+        it.textSize = dp(27f)
     }
     private val adapter = Adapter()
     private val results = RecyclerView(context).apply {
@@ -55,12 +55,20 @@ class EmojiSearchView(
         itemAnimator = null
         overScrollMode = OVER_SCROLL_NEVER
     }
-    private val queryRow = QueryRow()
+    private val queryRow = EmojiInputStrip(context, onClose, ::deleteChar, onClear = ::clear)
+    private val empty = TextView(context).apply {
+        text = "No emoji"
+        typeface = resources.getFont(R.font.instrumentsans_medium)
+        gravity = Gravity.CENTER
+        visibility = GONE
+    }
 
     init {
         orientation = VERTICAL
-        addView(results, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48f).toInt()))
-        addView(queryRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f).toInt()))
+        addView(queryRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(59f).toInt()))
+        results.setPadding(dp(12f).toInt(), 0, dp(12f).toInt(), 0)
+        addView(results, LayoutParams(LayoutParams.MATCH_PARENT, dp(44f).toInt()))
+        addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(44f).toInt()))
     }
 
     fun open() {
@@ -91,9 +99,12 @@ class EmojiSearchView(
             found = if (q.isBlank()) store.recents.items.mapNotNull(catalog::find).distinct() else catalog.search(q)
             @SuppressLint("NotifyDataSetChanged")
             adapter.notifyDataSetChanged()
+            val noMatches = q.isNotBlank() && found.isEmpty()
+            empty.visibility = if (noMatches) VISIBLE else GONE
+            results.visibility = if (noMatches) GONE else VISIBLE
             results.scrollToPosition(0)
         }
-        queryRow.invalidate()
+        queryRow.showQuery(q)
     }
 
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -101,7 +112,7 @@ class EmojiSearchView(
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val view = Result()
-            view.layoutParams = RecyclerView.LayoutParams(dp(46f).toInt(), ViewGroup.LayoutParams.MATCH_PARENT)
+            view.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
             return object : RecyclerView.ViewHolder(view) {}
         }
 
@@ -119,6 +130,12 @@ class EmojiSearchView(
                     onEmoji(form)
                 }
             }
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = results.measuredWidth - results.paddingLeft - results.paddingRight
+            val columns = emojiColumns(results.measuredWidth, density)
+            setMeasuredDimension(available.coerceAtLeast(0) / columns, MeasureSpec.getSize(heightMeasureSpec))
         }
 
         fun bind(e: Emoji) {
@@ -139,63 +156,6 @@ class EmojiSearchView(
             }
             emojiPaint.color = palette.ink
             canvas.drawText(form, width / 2f, height / 2f - (emojiPaint.ascent() + emojiPaint.descent()) / 2f, emojiPaint)
-        }
-    }
-
-    private inner class QueryRow : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
-            it.textSize = dp(16f) * resources.configuration.fontScale
-            it.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        }
-        private val rect = RectF()
-        private val back get() = dp(48f)
-
-        override fun onDraw(canvas: Canvas) {
-            paint.color = palette.ground
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            val cy = height / 2f
-            // Back to the emoji grid.
-            paint.color = palette.ink
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = dp(2f)
-            paint.strokeCap = Paint.Cap.ROUND
-            val bx = back / 2f
-            canvas.drawLine(bx - dp(7f), cy, bx + dp(7f), cy, paint)
-            canvas.drawLine(bx - dp(7f), cy, bx - dp(2f), cy - dp(5f), paint)
-            canvas.drawLine(bx - dp(7f), cy, bx - dp(2f), cy + dp(5f), paint)
-            paint.style = Paint.Style.FILL
-
-            rect.set(back, dp(5f), width - dp(8f), height - dp(5f))
-            paint.color = palette.key
-            canvas.drawRoundRect(rect, rect.height() / 2, rect.height() / 2, paint)
-            val baseline = cy - (text.ascent() + text.descent()) / 2f
-            val left = rect.left + dp(14f)
-            val room = rect.width() - dp(28f)
-            if (query.isEmpty()) {
-                text.color = palette.graphite
-                canvas.drawText("Search emoji", left, baseline, text)
-            } else {
-                text.color = palette.ink
-                // The end of a long query stays in view, where the caret is.
-                val shown = TextUtils.ellipsize(query, text, room - dp(4f), TextUtils.TruncateAt.START)
-                canvas.drawText(shown, 0, shown.length, left, baseline, text)
-                val caret = left + text.measureText(shown, 0, shown.length) + dp(1f)
-                paint.color = palette.accent
-                canvas.drawRect(caret, cy - dp(10f), caret + dp(2f), cy + dp(10f), paint)
-            }
-            if (query.isNotEmpty() && found.isEmpty()) {
-                text.color = palette.graphite
-                text.textAlign = Paint.Align.RIGHT
-                canvas.drawText("No emoji", rect.right - dp(14f), baseline, text)
-                text.textAlign = Paint.Align.LEFT
-            }
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_UP && event.x < back) onClose()
-            return true
         }
     }
 }
