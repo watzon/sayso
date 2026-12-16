@@ -22,6 +22,15 @@ class VoiceStripTest {
     }
 
     @Test
+    fun modeSwitchIsBesideCancelOnlyWhileListening() {
+        val x = (VoiceStrip.BUTTON_DP + VoiceStrip.MODE_DP / 2) * density
+        assertEquals(VoiceStripAction.SWITCH_MODE, VoiceStrip.hit(x, width, density, listening))
+        assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(x, width, density, finishing))
+        assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(x, width, density, failed))
+        assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(x, width, density, VoiceState.Idle))
+    }
+
+    @Test
     fun afterStopOnlyCancelWorksUntilTheTextArrives() {
         assertEquals(VoiceStripAction.NONE, VoiceStrip.primary(finishing))
         assertEquals(VoiceStripAction.NONE, VoiceStrip.hit(width - 10f, width, density, finishing))
@@ -72,6 +81,7 @@ class VoiceStripTest {
             val name = if (p.dark) "dark" else "light"
             assertTrue("$name stop icon", contrast(p.onAccent, p.accent) >= 4.5)
             assertTrue("$name cancel icon", contrast(p.ink, p.modifierKey) >= 4.5)
+            assertTrue("$name pressed mode", contrast(p.ink, p.pressedKey) >= 4.5)
             assertTrue("$name status text", contrast(p.graphite, p.ground) >= 4.5)
             assertTrue("$name error text", contrast(p.danger, p.ground) >= 4.5)
             assertTrue("$name waveform", contrast(p.accent, p.ground) >= 3.0)

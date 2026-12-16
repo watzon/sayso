@@ -25,13 +25,12 @@ class SystemRecognizer(
 ) {
     private var recognizer: SpeechRecognizer? = null
     private var onDevice = false
-    private var preferOffline = false
+    private var policy = VoicePolicy(sensitive = true)
     private var done = false
 
-    /** [sensitive]: ask the service to stay on the device. */
-    fun start(sensitive: Boolean) {
-        preferOffline = sensitive
-        onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    fun start(policy: VoicePolicy) {
+        this.policy = policy
+        onDevice = onDeviceAvailable(context)
         listen()
     }
 
@@ -39,6 +38,9 @@ class SystemRecognizer(
         recognizer?.destroy()
         val r = if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else if (!policy.systemAllowed(onDevice = false)) {
+            onError("No offline recognizer available")
+            return
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
         }
@@ -50,7 +52,7 @@ class SystemRecognizer(
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-                if (preferOffline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                if (policy.sensitive) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             },
         )
     }
@@ -91,7 +93,7 @@ class SystemRecognizer(
         override fun onError(error: Int) {
             if (done) return
             // An on-device recognizer without this language: try the default service once.
-            if (onDevice && error in LANGUAGE_ERRORS) {
+            if (onDevice && policy.systemAllowed(onDevice = false) && error in LANGUAGE_ERRORS) {
                 onDevice = false
                 listen()
                 return
@@ -109,7 +111,11 @@ class SystemRecognizer(
         // ERROR_LANGUAGE_NOT_SUPPORTED and ERROR_LANGUAGE_UNAVAILABLE (API 31).
         private val LANGUAGE_ERRORS = setOf(12, 13)
 
-        fun available(context: Context): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+        private fun onDeviceAvailable(context: Context) =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+        fun available(context: Context, policy: VoicePolicy): Boolean =
+            onDeviceAvailable(context) || (policy.systemAllowed(onDevice = false) && SpeechRecognizer.isRecognitionAvailable(context))
 
         fun messageFor(error: Int): String = when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that"

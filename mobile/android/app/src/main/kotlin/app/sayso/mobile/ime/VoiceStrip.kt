@@ -3,7 +3,7 @@ package app.sayso.mobile.ime
 import app.sayso.mobile.voice.VoiceState
 
 /** What a tap on the dictation strip does. */
-enum class VoiceStripAction { NONE, CANCEL, STOP, RETRY }
+enum class VoiceStripAction { NONE, CANCEL, STOP, RETRY, SWITCH_MODE }
 
 /** The middle of the dictation strip. */
 sealed interface VoiceStripStatus {
@@ -25,6 +25,8 @@ object VoiceStrip {
     /** Width of each end button's touch area, in dp. */
     const val BUTTON_DP = 52f
 
+    const val MODE_DP = 92f
+
     /** How long a notice (an engine switch) replaces the waveform. */
     const val NOTICE_MS = 3000L
 
@@ -40,6 +42,7 @@ object VoiceStrip {
         return when {
             x < button -> VoiceStripAction.CANCEL
             x > width - button -> primary(state)
+            state is VoiceState.Listening && x < button + MODE_DP * density -> VoiceStripAction.SWITCH_MODE
             else -> VoiceStripAction.NONE
         }
     }

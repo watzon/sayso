@@ -16,15 +16,15 @@ import app.sayso.mobile.engine.CloudConfig
 import app.sayso.mobile.engine.EditorFlags
 import app.sayso.mobile.engine.VoiceCore
 import app.sayso.mobile.engine.VoiceHistoryEntry
-import app.sayso.mobile.engine.VoiceStyle
+import app.sayso.mobile.engine.DictationMode
 import app.sayso.mobile.engine.createVoiceCore
 import app.sayso.mobile.keyboard.ImeAction
 import app.sayso.mobile.settings.VoiceSettings
 import app.sayso.mobile.settings.VoiceSettingsStore
-import app.sayso.mobile.telemetry.DictationSignal
 import app.sayso.mobile.telemetry.Telemetry
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /** One VoiceCore for the app process, shared by the keyboard and the companion app. */
 object SaysoVoiceCore {
@@ -95,15 +95,13 @@ class VoiceController(context: Context, private val host: VoiceHost) {
     private var localBrokenUntilMs = 0L
 
     private val focus = DictationAudioFocus(context) { done() }
-    private val capture = AudioCapture(
-        onChunk = { pcm, lvl -> main.post { onChunk(pcm, lvl) } },
-        onError = { main.post { (machine.state as? VoiceState.Listening)?.let { fail(it.session, "The microphone stopped") } } },
-    )
+    private var capture: AudioCapture? = null
+    private var cloudJob: Future<*>? = null
+    private var styleTimeout: Runnable? = null
     private var system: SystemRecognizer? = null
 
     private val asr = AsrClient(context, object : AsrClient.Listener {
         override fun onAsrFinal(session: Int, text: String) {
-            main.removeCallbacks(finalTimeout)
             onTranscript(session, text)
         }
 
@@ -122,14 +120,16 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             else -> ""
         }
 
-    /** The style that will rewrite this dictation, or empty when none will. */
-    val styleLabel: String
-        get() = activeStyle()?.takeIf { styleApplies(it, policy.cloudConfig(settings)) }?.name.orEmpty()
+    var styleLabel = ""
+        private set
 
-    /** The style in the settings, or the first style when that one is gone (or the core has another set). */
-    private fun activeStyle(): VoiceStyle? {
-        val styles = core.styles()
-        return styles.firstOrNull { it.id == settings.styleId } ?: styles.firstOrNull()
+    val mode get() = settings.dictationMode
+
+    fun switchMode() {
+        if (machine.state !is VoiceState.Listening) return
+        val next = if (mode == DictationMode.STANDARD) DictationMode.RAMBLER else DictationMode.STANDARD
+        settings = settings.copy(dictationMode = next)
+        host.onVoiceChanged()
     }
 
     /** Done sends: hands-free is on and the field has an action. */
@@ -149,8 +149,8 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             return
         }
         settings = settingsStore.load()
-        handsFree = settings.handsFree
         policy = VoicePolicy.forEditor(flags)
+        handsFree = settings.handsFree && !policy.sensitive
         imeAction = action
         machine.cancel()
         begin()
@@ -160,10 +160,11 @@ class VoiceController(context: Context, private val host: VoiceHost) {
         undo.clear()
         // Only Done sends; a dictation the system recognizer ends by itself does not.
         sendAfterInsert = false
+        styleLabel = ""
         active = models.activeModel()
         val available = EngineAvailability(
             local = LOCAL_ASR_BUILT && active != null && now() >= localBrokenUntilMs,
-            system = SystemRecognizer.available(context),
+            system = SystemRecognizer.available(context, policy),
             cloud = settings.cloudAsrConfigured,
         )
         plan = planEngines(settings.engine, available, policy)
@@ -185,7 +186,12 @@ class VoiceController(context: Context, private val host: VoiceHost) {
         streamingToAsr = false
         when (engine) {
             VoiceEngine.LOCAL, VoiceEngine.CLOUD -> {
-                if (!capture.start()) return onMicUnavailable(session, engine)
+                val mic = AudioCapture(
+                    onChunk = { pcm, lvl -> main.post { if (isCurrent(session)) onChunk(pcm, lvl) } },
+                    onError = { main.post { if (isCurrent(session)) fail(session, "The microphone stopped") } },
+                )
+                capture = mic
+                if (!mic.start()) return onMicUnavailable(session, engine)
                 // Cloud also streams to the local engine when there is one, as its fallback.
                 val model = active
                 if (model != null && (engine == VoiceEngine.LOCAL || VoiceEngine.LOCAL in plan)) {
@@ -205,7 +211,7 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             onPartial = { if (machine.partial(session, it)) host.onVoiceChanged() },
             onFinal = { focus.abandon(); onTranscript(session, it) },
             onError = { fail(session, it) },
-        ).also { it.start(policy.sensitive) }
+        ).also { it.start(policy) }
     }
 
     private fun isCurrent(session: Int) = (machine.state as? VoiceState.Listening)?.session == session
@@ -242,12 +248,12 @@ class VoiceController(context: Context, private val host: VoiceHost) {
         focus.abandon()
         when (s.engine) {
             VoiceEngine.LOCAL -> {
-                capture.stop()
+                capture?.stop()
                 asr.finish(s.session)
                 main.postDelayed(finalTimeout, FINAL_TIMEOUT_MS + Pcm.durationMs(buffer.size))
             }
             VoiceEngine.CLOUD -> {
-                capture.stop()
+                capture?.stop()
                 transcribeInCloud(s.session, buffer.toShortArray(), policy.cloudConfig(settings))
             }
             VoiceEngine.SYSTEM -> system?.stop()
@@ -256,9 +262,10 @@ class VoiceController(context: Context, private val host: VoiceHost) {
     }
 
     private fun transcribeInCloud(session: Int, pcm: ShortArray, cloud: CloudConfig) {
-        worker.execute {
+        cloudJob = worker.submit {
             val text = runCatching { core.transcribeCloud(pcm, cloud) }.getOrNull()
             main.post {
+                if ((machine.state as? VoiceState.Finishing)?.session != session) return@post
                 when {
                     !text.isNullOrBlank() -> {
                         if (streamingToAsr) asr.cancel(session)
@@ -276,6 +283,8 @@ class VoiceController(context: Context, private val host: VoiceHost) {
     }
 
     private fun onLocalFailed(session: Int, message: String) {
+        val current = machine.state
+        if (!isCurrent(session) && (current as? VoiceState.Finishing)?.session != session) return
         localBrokenUntilMs = now() + LOCAL_RETRY_MS
         streamingToAsr = false
         when (val s = machine.state) {
@@ -285,7 +294,7 @@ class VoiceController(context: Context, private val host: VoiceHost) {
                 val next = fallbackAfter(VoiceEngine.LOCAL, plan)
                 if (next == VoiceEngine.SYSTEM) {
                     // SpeechRecognizer records the microphone itself: release ours first.
-                    capture.stop()
+                    capture?.stop()
                     val n = machine.switchEngine(session, VoiceEngine.SYSTEM, now(), "$message. Using the system recognizer.") ?: return
                     startSystem(n)
                     host.onVoiceChanged()
@@ -304,51 +313,58 @@ class VoiceController(context: Context, private val host: VoiceHost) {
             fail(session, "Didn't catch that")
             return
         }
-        val state = machine.state
-        val startedAt = when (state) {
-            is VoiceState.Listening -> state.startedAtMs
-            is VoiceState.Finishing -> state.startedAtMs
-            else -> return
-        }
-        val engine = (state as? VoiceState.Listening)?.engine ?: (state as VoiceState.Finishing).engine
         if (!machine.transcribed(session, now())) return
-        val stoppedAt = (machine.state as VoiceState.Finishing).stoppedAtMs
-        val text = core.postProcess(raw, host.textBeforeCursor(CONTEXT), host.textAfterCursor(CONTEXT))
-        val style = activeStyle()
-        val record = VoiceHistoryEntry(
-            timestampMs = System.currentTimeMillis(),
-            durationMs = stoppedAt - startedAt,
-            engineId = engine.id,
-            styleId = style?.id.orEmpty(),
-            rawText = raw,
-            finalText = text,
-        )
-        val cloud = policy.cloudConfig(settings)
-        host.onVoiceChanged()
-        val localModel = active?.id
-        if (style == null || !styleApplies(style, cloud)) {
-            insert(session, text, record, dictationSignal(engine, localModel, cloud, styled = false))
-            return
+        main.removeCallbacks(finalTimeout)
+        buffer.clear()
+        val state = machine.state as VoiceState.Finishing
+        val pipeline = VoicePipeline(core, settings, policy)
+        val before = if (policy.sensitive) "" else host.textBeforeCursor(CONTEXT)
+        val after = if (policy.sensitive) "" else host.textAfterCursor(CONTEXT)
+        val local = pipeline.local(raw, before, after)
+        val style = pipeline.style
+        fun finish(enhanced: String?) {
+            if (!machine.complete(session)) return
+            cancelCloud()
+            val text = enhanced ?: local
+            asr.idle()
+            host.insertDictation(text)
+            val record = VoiceHistoryEntry(
+                timestampMs = System.currentTimeMillis(),
+                durationMs = state.stoppedAtMs - state.startedAtMs,
+                engineId = state.engine.id,
+                styleId = when {
+                    enhanced != null && style != null -> style.id
+                    mode == DictationMode.RAMBLER -> "rambler"
+                    else -> "raw"
+                },
+                rawText = raw,
+                finalText = text,
+            )
+            pipeline.record(record, undo) {
+                telemetry.dictationCompleted(dictationSignal(state.engine, active?.id, pipeline.cloud, styled = enhanced != null))
+            }
+            afterInsert()
         }
-        worker.execute {
-            // enhance gives the text back unchanged on timeout or error.
-            val result = runCatching { core.enhance(style.id, text, cloud) }.getOrNull()
-            val styled = result?.text ?: text
-            val signal = dictationSignal(engine, localModel, cloud, styled = result?.enhanced == true)
-            main.post { insert(session, styled, record.copy(finalText = styled), signal) }
+        if (style == null) return finish(null)
+        styleLabel = style.name
+        host.onVoiceChanged()
+        val transcript = core.postProcess(raw, before, after, DictationMode.STANDARD).ifBlank { raw }
+        // A delayed worker or a late native response must not hold the keyboard or insert twice.
+        styleTimeout = Runnable { finish(null) }.also { main.postDelayed(it, VoiceCore.DEFAULT_TIMEOUT_MS.toLong()) }
+        cloudJob = worker.submit {
+            val result = pipeline.enhance(transcript)
+            main.post { finish(result) }
         }
     }
 
-    private fun insert(session: Int, text: String, record: VoiceHistoryEntry, signal: DictationSignal) {
-        if (!machine.complete(session)) return
-        asr.idle()
-        if (text.isNotEmpty()) {
-            host.insertDictation(text)
-            undo.record(text)
-            core.recordHistory(record, sensitive = policy.sensitive)
-            // A password or private field is not counted either.
-            if (!policy.sensitive) telemetry.dictationCompleted(signal)
-        }
+    private fun cancelCloud() {
+        styleTimeout?.let { main.removeCallbacks(it) }
+        styleTimeout = null
+        cloudJob?.cancel(true)
+        cloudJob = null
+    }
+
+    private fun afterInsert() {
         if (handsFree) {
             if (sendAfterInsert) {
                 host.performEditorAction()
@@ -384,7 +400,9 @@ class VoiceController(context: Context, private val host: VoiceHost) {
 
     private fun stopEverything() {
         main.removeCallbacks(finalTimeout)
-        capture.stop()
+        cancelCloud()
+        buffer.clear()
+        capture?.stop()
         system?.cancel()
         system = null
         focus.abandon()

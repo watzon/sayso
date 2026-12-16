@@ -48,10 +48,12 @@ import app.sayso.mobile.asr.ModelManager
 import app.sayso.mobile.asr.ModelState
 import app.sayso.mobile.engine.CloudAsrProvider
 import app.sayso.mobile.engine.CloudStyleProvider
+import app.sayso.mobile.engine.DictationMode
 import app.sayso.mobile.engine.VoiceCore
 import app.sayso.mobile.settings.VoiceEngineChoice
 import app.sayso.mobile.settings.VoiceSettings
 import app.sayso.mobile.settings.VoiceSettingsStore
+import app.sayso.mobile.voice.ramblerStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -90,6 +92,20 @@ fun VoiceScreen(voice: VoiceCore) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        Section("Dictation mode", "Tap the mode on the keyboard while recording to switch for that session.")
+        Column(Modifier.selectableGroup()) {
+            EngineOption(
+                "Standard",
+                "Applies punctuation and dictionary rules without rewriting your words.",
+                settings.dictationMode == DictationMode.STANDARD,
+            ) { update { it.copy(dictationMode = DictationMode.STANDARD) } }
+            EngineOption(
+                "Rambler",
+                "Cleans up repeats and fillers on this phone. If you set up a Styles provider, it rewrites the transcript instead, except in private fields.",
+                settings.dictationMode == DictationMode.RAMBLER,
+            ) { update { it.copy(dictationMode = DictationMode.RAMBLER) } }
+        }
 
         Section("Engine")
         Column(Modifier.selectableGroup()) {
@@ -195,12 +211,12 @@ fun VoiceScreen(voice: VoiceCore) {
         )
 
         // Without a style provider no style can rewrite text, so there is nothing to pick.
-        if (settings.cloud.styleProvider != CloudStyleProvider.OFF) {
-            Section("Style", "How your style provider rewrites a dictation. Never used in password or private fields.")
-            val selectedStyle = effectiveStyleId(styles, settings.styleId)
+        val selectedStyle = ramblerStyle(styles, settings.styleId)
+        if (settings.cloud.styleProvider != CloudStyleProvider.OFF && selectedStyle != null) {
+            Section("Rambler style", "Only Rambler sends transcripts to your Styles provider. Turn Styles off for local cleanup.")
             Column(Modifier.selectableGroup()) {
-                for (style in styles) {
-                    EngineOption(style.name, null, style.id == selectedStyle) { update { it.copy(styleId = style.id) } }
+                for (style in styles.filter { it.prompt.isNotBlank() && it.id != "raw" }) {
+                    EngineOption(style.name, null, style.id == selectedStyle.id) { update { it.copy(styleId = style.id) } }
                 }
             }
         }

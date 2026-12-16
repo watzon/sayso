@@ -18,6 +18,8 @@ import app.sayso.mobile.settings.VoiceSettings
 data class VoicePolicy(val sensitive: Boolean) {
     val cloudAllowed: Boolean get() = !sensitive
 
+    fun systemAllowed(onDevice: Boolean) = onDevice || !sensitive
+
     /** The cloud config for this field: off in sensitive fields, whatever the settings say. */
     fun cloudConfig(settings: VoiceSettings): CloudConfig = if (cloudAllowed) settings.cloud else CloudConfig.OFF
 

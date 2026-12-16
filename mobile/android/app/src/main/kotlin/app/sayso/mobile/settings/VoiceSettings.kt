@@ -7,6 +7,7 @@ import app.sayso.mobile.asr.AsrModel
 import app.sayso.mobile.engine.CloudAsrProvider
 import app.sayso.mobile.engine.CloudConfig
 import app.sayso.mobile.engine.CloudStyleProvider
+import app.sayso.mobile.engine.DictationMode
 
 /**
  * Which recognizer a dictation starts with. Every choice falls back to the
@@ -27,6 +28,7 @@ data class VoiceSettings(
     val engine: VoiceEngineChoice = VoiceEngineChoice.AUTO,
     /** The local model that transcribes a dictation, or null. */
     val modelId: String? = null,
+    val dictationMode: DictationMode = DictationMode.STANDARD,
     val styleId: String = DEFAULT_STYLE,
     /** Done sends (the field's action) and starts the next dictation. */
     val handsFree: Boolean = false,
@@ -47,8 +49,7 @@ data class VoiceSettings(
         }
 
     companion object {
-        /** The desktop's first built-in style. The keyboard uses the first of VoiceCore.styles() when an id is unknown. */
-        const val DEFAULT_STYLE = "clean"
+        const val DEFAULT_STYLE = "rambling"
     }
 }
 
@@ -65,6 +66,7 @@ interface VoiceSettingsRepository {
 object VoiceSettingsCodec {
     private const val ENGINE = "engine"
     private const val MODEL = "final_model"
+    private const val MODE = "dictation_mode"
     private const val STYLE = "style"
     private const val HANDS_FREE = "hands_free"
     private const val ASR_PROVIDER = "cloud_asr_provider"
@@ -79,6 +81,7 @@ object VoiceSettingsCodec {
     fun encode(s: VoiceSettings): Map<String, String> = buildMap {
         put(ENGINE, s.engine.name)
         s.modelId?.let { put(MODEL, it) }
+        put(MODE, s.dictationMode.name)
         put(STYLE, s.styleId)
         put(HANDS_FREE, s.handsFree.toString())
         put(ASR_PROVIDER, s.cloud.asrProvider.name)
@@ -99,6 +102,7 @@ object VoiceSettingsCodec {
         return VoiceSettings(
             engine = enumOr(values[ENGINE], d.engine),
             modelId = values[MODEL]?.takeIf { it.isNotEmpty() },
+            dictationMode = enumOr(values[MODE], d.dictationMode),
             styleId = values[STYLE]?.takeIf { it.isNotEmpty() } ?: d.styleId,
             handsFree = values[HANDS_FREE]?.toBooleanStrictOrNull() ?: d.handsFree,
             cloud = CloudConfig(

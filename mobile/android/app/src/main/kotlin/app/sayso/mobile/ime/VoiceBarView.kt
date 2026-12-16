@@ -12,6 +12,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.View
+import app.sayso.mobile.engine.DictationMode
 import app.sayso.mobile.voice.VoiceController
 import app.sayso.mobile.voice.VoiceState
 
@@ -71,6 +72,7 @@ class VoiceBarView(
                         VoiceStripAction.CANCEL -> onCancel()
                         VoiceStripAction.STOP -> onStop()
                         VoiceStripAction.RETRY -> onRetry()
+                        VoiceStripAction.SWITCH_MODE -> voice.switchMode()
                         VoiceStripAction.NONE -> {}
                     }
                 }
@@ -93,14 +95,26 @@ class VoiceBarView(
         drawCancel(canvas, button / 2f, cy)
         drawPrimary(canvas, VoiceStrip.primary(state), width - button / 2f, cy)
 
-        val left = button + dp(4f)
+        var left = button + dp(4f)
+        if (state is VoiceState.Listening) {
+            val end = minOf(button + dp(VoiceStrip.MODE_DP), width - button)
+            val label = if (voice.mode == DictationMode.STANDARD) "Standard" else "Rambler"
+            paint.color = if (pressed == VoiceStripAction.SWITCH_MODE) palette.pressedKey else palette.modifierKey
+            rect.set(button, cy - radius, end, cy + radius)
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            small.color = palette.ink
+            small.textAlign = Paint.Align.CENTER
+            val shown = TextUtils.ellipsize(label, small, end - button - dp(12f), TextUtils.TruncateAt.END)
+            canvas.drawText(shown, 0, shown.length, rect.centerX(), baseline(cy, small), small)
+            left = end + dp(8f)
+        }
         val right = width - button - dp(4f)
         when (val status = VoiceStrip.status(state, voice.styleLabel, now)) {
             is VoiceStripStatus.Recording -> {
                 small.color = palette.graphite
                 small.textAlign = Paint.Align.RIGHT
-                canvas.drawText(status.elapsed, right, baseline(cy, small), small)
-                val timeWidth = small.measureText("0:00") + dp(12f)
+                val timeWidth = small.measureText(status.elapsed) + dp(12f)
+                if (right - left >= timeWidth) canvas.drawText(status.elapsed, right, baseline(cy, small), small)
                 drawWave(canvas, left, right - timeWidth, cy)
             }
             is VoiceStripStatus.Message -> {

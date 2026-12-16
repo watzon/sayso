@@ -4,6 +4,7 @@ import app.sayso.mobile.asr.ModelCatalog
 import app.sayso.mobile.engine.CloudAsrProvider
 import app.sayso.mobile.engine.CloudConfig
 import app.sayso.mobile.engine.CloudStyleProvider
+import app.sayso.mobile.engine.DictationMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +36,18 @@ class VoiceSettingsTest {
         assertEquals(CloudConfig.OFF, s.cloud)
         assertFalse(s.handsFree)
         assertFalse(s.cloudAsrConfigured)
+    }
+
+    @Test
+    fun modeDefaultsToStandardEvenWithAnExistingStyle() {
+        val old = mapOf("style" to "email")
+        assertEquals(DictationMode.STANDARD, VoiceSettings().dictationMode)
+        assertEquals(DictationMode.STANDARD, VoiceSettingsCodec.decode(old, emptyMap()).dictationMode)
+        val rambler = full.copy(dictationMode = DictationMode.RAMBLER)
+        val values = VoiceSettingsCodec.encode(rambler)
+        val keys = VoiceSettingsCodec.encodeSecrets(rambler)
+        assertEquals(rambler, VoiceSettingsCodec.decode(values, keys))
+        assertEquals(full, VoiceSettingsCodec.decode(values + ("dictation_mode" to "unknown"), keys))
     }
 
     @Test
