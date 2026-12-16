@@ -113,6 +113,7 @@ type Engine struct {
 	typed  []byte
 	noFix  bool // the word was reverted: commit it as typed
 
+	swipe      swipeCommit
 	last       commit // the last commit, while nothing was typed after it
 	lastValid  bool
 	autoSpace  bool // the last action ended with a space the engine added
@@ -231,6 +232,10 @@ func (e *Engine) SetFlags(f uint32) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	changed := (e.flags^f)&FlagPrivacy != 0
+	if e.flags != f {
+		e.swipe = swipeCommit{}
+		e.nsugs = 0
+	}
 	e.flags = f
 	e.learn.SetPrivacy(f&FlagPrivacy != 0)
 	if changed {
@@ -287,7 +292,7 @@ func (e *Engine) SetContext(text string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	tail := trimFront(text, maxBefore)
-	if tail == string(e.before) {
+	if tail == trimFront(beforeView(e.before), maxBefore) {
 		return
 	}
 	e.before = append(e.before[:0], tail...)
@@ -329,6 +334,7 @@ func (e *Engine) appendBefore(s string) {
 }
 
 func (e *Engine) resetWord() {
+	e.swipe = swipeCommit{}
 	e.word = e.word[:0]
 	e.typed = e.typed[:0]
 	e.raw, e.noFix = false, false
@@ -371,6 +377,7 @@ func (e *Engine) OnTouch(x, y float32, shifted bool) TouchResult {
 // addLetter adds a letter to the word, from e.scratch.
 func (e *Engine) addLetter(c byte, upper bool, key int16, synth bool) {
 	if len(e.word) == 0 {
+		e.swipe = swipeCommit{}
 		e.lastValid = false // typing after a commit: backspace no longer undoes it
 		e.confirmPending()
 		// A capital the field did not ask for is the user's: it protects the
