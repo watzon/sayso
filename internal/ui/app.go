@@ -181,6 +181,7 @@ type App struct {
 	styles *enhance.StyleLibrary
 	themes themeCache
 	icons  appIcons
+	uiScale float32
 
 	// TrackKeys records the key of every element App.k builds (tests).
 	TrackKeys bool
