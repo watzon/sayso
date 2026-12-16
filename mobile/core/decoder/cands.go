@@ -133,6 +133,9 @@ func (d *Decoder) Score(b Bonus) ([]Cand, Literal) {
 	}
 	d.transpositions(b)
 	d.splits(b)
+	if !lit.IsWord && d.apos == 0 {
+		d.spellingCosts(lit.Spatial)
+	}
 	sortCands(d.cands)
 	d.scored = true
 	return d.cands, lit
@@ -277,6 +280,76 @@ func splitPart(k []byte) bool {
 	return len(k) > 1 || (len(k) == 1 && (k[0] == 'a' || k[0] == 'i'))
 }
 
+// Spelling errors are not necessarily slips onto nearby keys. Discount
+// only attested words, keeping the normal runner-up and strict-mode gates.
+func (d *Decoder) spellingCosts(base float32) {
+	typed := d.lit[:d.ntaps]
+	var buf [MaxTaps * 2]byte
+	for i := range d.cands {
+		c := &d.cands[i]
+		if c.Src != SrcMain {
+			continue
+		}
+		m := d.Model()
+		flags := m.Flags(c.Word)
+		if flags&(lexicon.FlagUnseen|lexicon.FlagNoAutocorrect|lexicon.FlagNoSuggest) != 0 {
+			continue
+		}
+		cost := c.Spatial
+		switch {
+		case c.Kind == KindSplit:
+			ctx := m.NewContext(d.ctx.W2, c.Word)
+			if m.Order(&ctx, c.Word2) > 1 {
+				cost -= 2
+			}
+		case c.Edits == 0 && flags&lexicon.FlagContraction != 0 && c.Spatial == base:
+			cost -= 2
+		case d.ntaps >= 5 && c.Edits > 0:
+			key := m.AppendKeyOf(buf[:0], c.Word)
+			if len(key) != len(typed) {
+				continue
+			}
+			j := 0
+			for j < len(key) && key[j] == typed[j] {
+				j++
+			}
+			switch {
+			case j < len(key) && d.taps[j].Far[key[j]-'a'] <= 1.1 && string(key[j+1:]) == string(typed[j+1:]):
+				cost -= 0.75
+			case d.ntaps < d.P.LongWord:
+				continue
+			case j+1 < len(key) && key[j] == typed[j+1] && key[j+1] == typed[j] && string(key[j+2:]) == string(typed[j+2:]):
+				cost = min(cost, base+2)
+			case j < len(key) && isVowel(key[j]) && isVowel(typed[j]) && string(key[j+1:]) == string(typed[j+1:]):
+				cost = min(cost, base+3)
+			case c.Edits == 2 && sameRuns(key, typed):
+				cost = min(cost, base+5)
+			}
+		}
+		c.Total += cost - c.Spatial
+		c.Spatial = cost
+	}
+}
+
+func isVowel(b byte) bool { return b == 'a' || b == 'e' || b == 'i' || b == 'o' || b == 'u' }
+
+// sameRuns allows a misplaced double letter (tommorow / tomorrow).
+func sameRuns(a, b []byte) bool {
+	for len(a) > 0 && len(b) > 0 {
+		ch := a[0]
+		if ch != b[0] {
+			return false
+		}
+		for len(a) > 0 && a[0] == ch {
+			a = a[1:]
+		}
+		for len(b) > 0 && b[0] == ch {
+			b = b[1:]
+		}
+	}
+	return len(a) == len(b)
+}
+
 func sortCands(c []Cand) {
 	for i := 1; i < len(c); i++ {
 		for j := i; j > 0 && c[j].Total < c[j-1].Total; j-- {
@@ -332,7 +405,16 @@ func (d *Decoder) Decide(b Bonus) Decision {
 		return dec
 	}
 	if lit.IsWord {
+		if lit.Src == SrcPersonal || c.Kind == KindSplit {
+			return dec
+		}
 		dec.Margin = lit.Total - c.Total - d.P.MarginKnown
+		// A real-word swap needs explicit contextual evidence; never
+		// replace an isolated "form" on unigram frequency alone.
+		m := d.Model()
+		if c.Src == SrcMain && string(typed) == "form" && string(m.Word(c.Word)) == "from" && d.ctx.W2 != m.BOS() && m.Order(&d.ctx, c.Word) > m.Order(&d.ctx, lit.Word) {
+			dec.Margin += 3
+		}
 		if d.protected(&lit) {
 			dec.Margin -= d.P.ProtectMargin
 		}

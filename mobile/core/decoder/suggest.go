@@ -105,6 +105,17 @@ func (d *Decoder) completions(b Bonus, out []Cand) int {
 			out[worst] = c
 		}
 	}
+	m := d.Model()
+	spatial := d.exactSpatial(0, d.ntaps) + completionCost
+	m.Continuations(&d.ctx, d.lit[:d.ntaps], func(w lexicon.WordID, cost float32) {
+		if m.Flags(w)&lexicon.FlagNoSuggest != 0 {
+			return
+		}
+		if b != nil {
+			cost += b.WordBonus(SrcMain, w)
+		}
+		put(Cand{Word: w, Word2: lexicon.NoWord, Kind: KindCompletion, Spatial: spatial, LM: cost, Total: spatial + d.P.LMWeight*cost})
+	})
 	for hi, h := range d.beam {
 		if hi == 6 {
 			break
@@ -156,26 +167,18 @@ func (d *Decoder) predict(b Bonus, out []Suggestion) int {
 		ctx = &c
 	}
 	n := 0
-	m.Successors(ctx, func(w lexicon.WordID, cost float32) bool {
+	m.Continuations(ctx, nil, func(w lexicon.WordID, cost float32) {
 		if m.Flags(w)&lexicon.FlagNoSuggest != 0 {
-			return true
+			return
 		}
 		if b != nil {
 			cost += b.WordBonus(SrcMain, w)
-		}
-		for i := 0; i < n; i++ {
-			if out[i].Word == w {
-				if cost < out[i].Total {
-					out[i].Total = cost
-				}
-				return true
-			}
 		}
 		s := Suggestion{Cand: Cand{Word: w, Word2: lexicon.NoWord, Src: SrcMain, Kind: KindPrediction, LM: cost, Total: cost}, Flags: SugPrediction}
 		if n < len(out) {
 			out[n] = s
 			n++
-			return true
+			return
 		}
 		worst := 0
 		for i := 1; i < n; i++ {
@@ -186,7 +189,7 @@ func (d *Decoder) predict(b Bonus, out []Suggestion) int {
 		if cost < out[worst].Total {
 			out[worst] = s
 		}
-		return true
+		return
 	})
 	for i := 1; i < n; i++ {
 		for j := i; j > 0 && out[j].Total < out[j-1].Total; j-- {

@@ -16,6 +16,8 @@ const (
 	outlier = 0.8
 	// shrink is how many taps a level needs to count half.
 	shrink = 20
+	// A row can lean opposite the board; trust it sooner than a single key.
+	rowShrink = 8
 	// rate is the slowest learning rate (a running mean of this many taps).
 	rate = 60
 	// MaxOffsetKeys is the most keys and rows the learner tracks.
@@ -74,7 +76,7 @@ func (o *Offsets) Of(key, row int) (float32, float32) {
 	}
 	w := func(n float64) float64 { return n / (n + shrink) }
 	b, r, k := &o.Board, &o.Rows[row], &o.Keys[key]
-	wb, wr, wk := w(b.N), w(r.N), w(k.N)
+	wb, wr, wk := w(b.N), r.N/(r.N+rowShrink), w(k.N)
 	x := wb * b.X
 	y := wb * b.Y
 	x += wr * (r.X - x)

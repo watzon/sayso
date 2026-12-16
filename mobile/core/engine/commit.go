@@ -124,7 +124,17 @@ func (e *Engine) decideOutput(typed string) (string, bool) {
 		return typed, false
 	}
 	if t, ok := e.learn.Promoted(typed); ok && !e.learn.Suppressed(typed, t) {
-		return textrules.MatchCase(typed, t), true
+		// A repeated manual fix overrides incidental keeps, not an explicit entry.
+		if !slices.ContainsFunc(e.learn.AddedWords(), func(w string) bool { return strings.EqualFold(w, typed) }) {
+			return textrules.MatchCase(typed, t), true
+		}
+	}
+	if id := e.personalLookup(typed); id != lexicon.NoWord {
+		spelling := string(e.dec.Personal().Word(id))
+		if isLower(typed) && spelling != typed && !e.learn.Suppressed(typed, spelling) {
+			return spelling, true
+		}
+		return typed, false
 	}
 	dec := e.dec.Decide(&e.bonus)
 	e.lastDecision = dec
@@ -183,6 +193,7 @@ func (e *Engine) finishCommit(typed, output, sep string, corrected bool) {
 	} else {
 		e.before = e.before[:0] // the mirror lost the word's start (a very long word): restart it
 	}
+	prev := e.prevWord()
 	e.appendBefore(output + sep)
 	e.autoSpace = false
 
@@ -203,10 +214,12 @@ func (e *Engine) finishCommit(typed, output, sep string, corrected bool) {
 	}
 	e.reopenedOK, e.edited = false, false
 
-	e.learnFromCommit(&c)
+	e.learnFromCommit(&c, prev)
 	e.last, e.lastValid = c, true
-	e.history[e.histN%historySize] = c
-	e.histN++
+	if !e.learn.Privacy() {
+		e.history[e.histN%historySize] = c
+		e.histN++
+	}
 	e.resetWord()
 	e.refreshContext()
 }
@@ -223,11 +236,10 @@ func (e *Engine) findHistory(output string) (commit, bool) {
 
 // learnFromCommit records bigrams and kept words, and holds the word's taps
 // until the next word confirms it was not undone.
-func (e *Engine) learnFromCommit(c *commit) {
+func (e *Engine) learnFromCommit(c *commit, prev string) {
 	if e.learn.Privacy() {
 		return
 	}
-	prev := e.prevWord()
 	words := strings.Fields(c.output)
 	for _, w := range words {
 		w = strings.Trim(w, ".,!?;:\"()")
@@ -464,9 +476,12 @@ func (e *Engine) suggestions(n int) []Suggestion {
 		e.nsugs = 0
 		return nil
 	}
-	n = min(n, maxSuggestions)
+	n = max(0, min(n, maxSuggestions))
 	e.nsugs = e.dec.Suggest(&e.bonus, e.sugs[:n])
-	if e.correctionsOff() {
+	if len(e.word) == 0 && n > 0 && !e.learn.Privacy() {
+		e.personalPrediction(n)
+	}
+	if e.correctionsOff() || e.personalLookup(string(e.typed)) != lexicon.NoWord {
 		for i := range e.sugs[:e.nsugs] {
 			e.sugs[i].Flags &^= decoder.SugAutocorrect // a commit will not write it
 		}
@@ -476,6 +491,38 @@ func (e *Engine) suggestions(n int) []Suggestion {
 		out = append(out, Suggestion{Text: e.sugText(s), Score: s.Total, Flags: s.Flags})
 	}
 	return out
+}
+
+// A repeated personal bigram can have no entry in the model’s successor
+// rows. Reserve one strip slot without displacing the model's top choice.
+func (e *Engine) personalPrediction(n int) {
+	if n < 2 {
+		return
+	}
+	best := float64(1.5) // two recent uses, allowing for decay
+	var pick decoder.Suggestion
+	e.learn.Following(e.prevWord(), func(word string, count float64) {
+		if count < best {
+			return
+		}
+		id := e.personalLookup(word)
+		if id == lexicon.NoWord || (count == best && id >= pick.Word) {
+			return
+		}
+		if main, ok := e.model.Find([]byte(word), true); ok {
+			for _, s := range e.sugs[:e.nsugs] {
+				if s.Word == main {
+					return
+				}
+			}
+		}
+		best = count
+		pick = decoder.Suggestion{Cand: decoder.Cand{Word: id, Word2: lexicon.NoWord, Src: decoder.SrcPersonal, Kind: decoder.KindPrediction, Total: e.dec.Personal().Unigram(id)}, Flags: decoder.SugPrediction | decoder.SugPersonal}
+	})
+	if pick.Flags != 0 {
+		e.nsugs = min(e.nsugs+1, n)
+		e.sugs[e.nsugs-1] = pick
+	}
 }
 
 func (e *Engine) sugText(s decoder.Suggestion) string {
@@ -717,9 +764,6 @@ func (e *Engine) refreshPersonal() {
 	for w, n := range words {
 		if _, ok := lexicon.KeyOf(w); !ok || len(w) > 64 {
 			continue
-		}
-		if id, ok := e.model.Find([]byte(w), false); ok && e.model.Flags(id)&lexicon.FlagNoAutocorrect == 0 {
-			continue // the model has it as spelled
 		}
 		// A personal word is about as likely as a common word, more with use.
 		cost := 9.0 - 0.5*float64(min(n, 20))

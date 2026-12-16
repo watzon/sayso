@@ -107,3 +107,47 @@ func (m *Model) Successors(c *Context, fn func(w WordID, cost float32) bool) {
 		}
 	}
 }
+
+// Continuations visits explicit next words, giving trigrams precedence over
+// backed-off bigrams. A nonempty key restricts results to longer completions.
+func (m *Model) Continuations(c *Context, key []byte, fn func(WordID, float32)) {
+	// Words under each trie node occupy a contiguous range ending at the
+	// next sibling (or the parent's end for the last child).
+	node, hi := uint32(0), m.n
+	for _, ch := range key {
+		next, ok := m.Child(node, ch)
+		if !ok {
+			return
+		}
+		parent := m.Node(node)
+		if next+1 < parent.FirstChild+uint32(parent.ChildCount) {
+			hi = m.Node(next + 1).WordLo
+		}
+		node = next
+	}
+	nd := m.Node(node)
+	lo := nd.WordLo + uint32(nd.TermCount)
+	bi, _ := search(m.biNext, c.biLo, c.biHi, lo)
+	tri, _ := search(m.triNext, c.triLo, c.triHi, lo)
+	for {
+		b, t := hi, hi
+		if bi < c.biHi {
+			b = m.biNext[bi]
+		}
+		if tri < c.triHi {
+			t = m.triNext[tri]
+		}
+		if min(b, t) >= hi {
+			return
+		}
+		if t <= b {
+			fn(t, float32(m.triCost[tri])*m.costStep)
+			tri++
+		} else {
+			fn(b, c.bow3+float32(m.biCost[bi])*m.costStep)
+		}
+		if b <= t {
+			bi++
+		}
+	}
+}
