@@ -43,6 +43,17 @@ val copySpeechLicenses = tasks.register<Sync>("copySpeechLicenses") {
     into(speechLicenses.map { it.dir("licenses") })
 }
 
+// Android resource names cannot contain the desktop fonts' capitals or hyphens.
+val desktopFonts = file("../../../internal/theme/assets/fonts")
+val fontResources = layout.buildDirectory.dir("generated/fontResources")
+val copyFonts = tasks.register<Sync>("copyFonts") {
+    from(desktopFonts) {
+        include("Fraunces-*.ttf", "InstrumentSans-*.ttf", "IBMPlexMono-*.ttf")
+        rename { it.lowercase().replace('-', '_') }
+    }
+    into(fontResources.map { it.dir("font") })
+}
+
 android {
     namespace = "app.sayso.mobile"
     compileSdk {
@@ -78,6 +89,8 @@ android {
 
     sourceSets {
         getByName("main") {
+            res.directories.add(fontResources.get().asFile.absolutePath)
+            assets.directories.add(desktopFonts.resolve("licenses").absolutePath)
             kotlin.directories.add(if (saysoNative) "src/native/kotlin" else "src/fake/kotlin")
             kotlin.directories.add(if (saysoSherpa) "src/sherpa/kotlin" else "src/nosherpa/kotlin")
             if (saysoSherpa) assets.directories.add(speechLicenses.get().asFile.absolutePath)
@@ -134,6 +147,7 @@ android {
     }
 }
 
+tasks.named("preBuild") { dependsOn(copyFonts) }
 if (saysoSherpa) tasks.named("preBuild") { dependsOn(copySpeechLicenses) }
 
 dependencies {
