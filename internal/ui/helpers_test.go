@@ -28,15 +28,16 @@ type fakeDictation struct {
 	last  string
 }
 
-func (f *fakeDictation) Toggle()             { f.calls = append(f.calls, "toggle") }
-func (f *fakeDictation) Stop()               { f.calls = append(f.calls, "stop") }
-func (f *fakeDictation) Cancel()             { f.calls = append(f.calls, "cancel") }
-func (f *fakeDictation) PushToTalkDown()     { f.calls = append(f.calls, "ptt-down") }
-func (f *fakeDictation) PushToTalkUp()       { f.calls = append(f.calls, "ptt-up") }
-func (f *fakeDictation) PickStyle(id string) { f.calls = append(f.calls, "style:"+id) }
-func (f *fakeDictation) Dismiss()            { f.calls = append(f.calls, "dismiss") }
-func (f *fakeDictation) Undo()               { f.calls = append(f.calls, "undo") }
-func (f *fakeDictation) LastText() string    { return f.last }
+func (f *fakeDictation) Toggle()                       { f.calls = append(f.calls, "toggle") }
+func (f *fakeDictation) Stop()                         { f.calls = append(f.calls, "stop") }
+func (f *fakeDictation) Cancel()                       { f.calls = append(f.calls, "cancel") }
+func (f *fakeDictation) PushToTalkDown()               { f.calls = append(f.calls, "ptt-down") }
+func (f *fakeDictation) PushToTalkUp()                 { f.calls = append(f.calls, "ptt-up") }
+func (f *fakeDictation) PickStyle(id string)           { f.calls = append(f.calls, "style:"+id) }
+func (f *fakeDictation) Dismiss()                      { f.calls = append(f.calls, "dismiss") }
+func (f *fakeDictation) ConfirmInsert(dictation.State) { f.calls = append(f.calls, "confirm_insert") }
+func (f *fakeDictation) Undo()                         { f.calls = append(f.calls, "undo") }
+func (f *fakeDictation) LastText() string              { return f.last }
 
 func (f *fakeDictation) count(call string) int {
 	n := 0

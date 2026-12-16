@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "그 사이에 새로 복사하지 않았을 때만 복원해요."
     trailing_space: "텍스트 뒤에 공백 추가"
     trailing_space_detail: "다음 받아쓰기가 새 단어로 시작해요. 줄 바꿈으로 끝나는 텍스트에는 공백을 넣지 않아요."
+    warn_before_app_switch: "다른 앱에 삽입하기 전에 알리기"
+    warn_before_app_switch_detail: "받아쓰기 중 앱을 전환하면 원래 앱으로 돌아가거나 '여기에 삽입'을 클릭할 때까지 텍스트를 보류합니다."
     type_in_apps: "이 앱에서는 붙여넣기 대신 입력"
     type_in_apps_detail: "붙여넣기를 막는 앱용이에요. 긴 텍스트는 더 느려요."
     remove_app: "%{name} 삭제"

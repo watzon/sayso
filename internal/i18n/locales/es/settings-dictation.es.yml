@@ -38,6 +38,8 @@ settings:
     restore_clipboard_detail: "Solo si no copiaste algo nuevo entretanto."
     trailing_space: "Añadir un espacio después del texto"
     trailing_space_detail: "Tu siguiente dictado empieza como una palabra nueva. Un texto que termina con un salto de línea no recibe espacio."
+    warn_before_app_switch: "Avisar antes de insertar en otra app"
+    warn_before_app_switch_detail: "Si cambias de app mientras dictas, el texto se retiene hasta que vuelvas o hagas clic en Insertar aquí."
     type_in_apps: "Escribir en lugar de pegar en estas apps"
     type_in_apps_detail: "Para apps que bloquean el pegado. Más lento con textos largos."
     remove_app: "Quitar %{name}"
