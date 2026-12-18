@@ -120,7 +120,7 @@ func (d *Decoder) completions(b Bonus, out []Cand) int {
 		if hi == 6 {
 			break
 		}
-		if h.edits > 1 {
+		if h.edits > 1 && (d.ntaps < d.P.LongWord || int(h.depth) < d.ntaps || d.apos != 0) {
 			continue
 		}
 		m := d.models[h.src]

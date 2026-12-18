@@ -131,7 +131,7 @@ func (d *Decoder) Score(b Bonus) ([]Cand, Literal) {
 			}
 		}
 	}
-	d.transpositions(b)
+	d.transpositions(b, !lit.IsWord && d.apos == 0)
 	d.splits(b)
 	if !lit.IsWord && d.apos == 0 {
 		d.spellingCosts(lit.Spatial)
@@ -209,7 +209,7 @@ func equalFoldASCII(word, typed []byte) bool {
 
 // transpositions adds words that the typed letters spell with two
 // neighbouring letters swapped ("teh" → "the").
-func (d *Decoder) transpositions(b Bonus) {
+func (d *Decoder) transpositions(b Bonus, spelling bool) {
 	n := d.ntaps
 	if n < 2 {
 		return
@@ -222,6 +222,11 @@ func (d *Decoder) transpositions(b Bonus) {
 		}
 		copy(key[:n], d.lit[:n])
 		key[i], key[i+1] = key[i+1], key[i]
+		if spelling && n >= 4 {
+			for j := max(0, i-2); j < i; j++ {
+				d.slippedSwap(key[:n], i, j, base, b)
+			}
+		}
 		for src, m := range d.models {
 			if m == nil {
 				continue
@@ -233,6 +238,36 @@ func (d *Decoder) transpositions(b Bonus) {
 			}
 		}
 	}
+}
+
+// A slip just before a swap can also displace both taps of a double
+// letter. Only that stronger pattern is distinctive enough on short words.
+func (d *Decoder) slippedSwap(key []byte, i, slip int, base float32, b Bonus) {
+	prev := key[slip]
+	double := slip == i-1 && prev == key[i]
+	if !double && len(key) < d.P.LongWord {
+		return
+	}
+	m := d.Model()
+	for j, far := range d.taps[slip].Far {
+		ch := byte('a' + j)
+		if ch == prev || far > 1.15 || double && d.taps[i+1].Far[j] > 1.15 {
+			continue
+		}
+		key[slip] = ch
+		if double {
+			key[i] = ch
+		}
+		lo, count := m.Lookup(key)
+		for w := lo; w < lo+lexicon.WordID(count); w++ {
+			if m.Flags(w) != 0 {
+				continue
+			}
+			l := d.lmCost(SrcMain, w, b)
+			d.addCand(Cand{Word: w, Word2: lexicon.NoWord, Kind: KindWord, Edits: 2, Spatial: base, LM: l, Total: base + d.P.LMWeight*l})
+		}
+	}
+	key[slip], key[i] = prev, d.lit[i+1]
 }
 
 // splits adds two-word readings: a space left out ("ofthe"), or a tap on a
@@ -304,16 +339,19 @@ func (d *Decoder) spellingCosts(base float32) {
 			}
 		case c.Edits == 0 && flags&lexicon.FlagContraction != 0 && c.Spatial == base:
 			cost -= 2
-		case d.ntaps >= 5 && c.Edits > 0:
+		case d.ntaps >= 4 && c.Edits > 0:
 			key := m.AppendKeyOf(buf[:0], c.Word)
-			if len(key) != len(typed) {
-				continue
-			}
 			j := 0
-			for j < len(key) && key[j] == typed[j] {
+			for j < min(len(key), len(typed)) && key[j] == typed[j] {
 				j++
 			}
 			switch {
+			case len(key)+1 == len(typed) && flags&lexicon.FlagContraction == 0 &&
+				j > 0 && typed[j] == typed[j-1] && string(key[j:]) == string(typed[j+1:]) &&
+				(j == len(key) || len(typed) >= d.P.LongWord || j >= 2 && typed[j-2] == typed[j]):
+				cost = min(cost, base+2)
+			case len(key) != len(typed) || d.ntaps < 5:
+				continue
 			case j < len(key) && d.taps[j].Far[key[j]-'a'] <= 1.1 && string(key[j+1:]) == string(typed[j+1:]):
 				cost -= 0.75
 			case d.ntaps < d.P.LongWord:
@@ -409,9 +447,14 @@ func (d *Decoder) Decide(b Bonus) Decision {
 			return dec
 		}
 		dec.Margin = lit.Total - c.Total - d.P.MarginKnown
+		m := d.Model()
+		if d.apos == 0 && c.Src == SrcMain && m.Flags(lit.Word) == 0 &&
+			m.Flags(c.Word)&lexicon.FlagContraction == 0 && d.centeredSubstitution(c.Word) {
+			dec.Margin = -1
+			return dec
+		}
 		// A real-word swap needs explicit contextual evidence; never
 		// replace an isolated "form" on unigram frequency alone.
-		m := d.Model()
 		if c.Src == SrcMain && string(typed) == "form" && string(m.Word(c.Word)) == "from" && d.ctx.W2 != m.BOS() && m.Order(&d.ctx, c.Word) > m.Order(&d.ctx, lit.Word) {
 			dec.Margin += 3
 		}
@@ -431,6 +474,25 @@ func (d *Decoder) Decide(b Bonus) Decision {
 	dec.Margin -= d.P.ExtraMargin
 	dec.Correct = dec.Margin >= 0
 	return dec
+}
+
+// A single substitution on a confidently hit key needs more than context.
+func (d *Decoder) centeredSubstitution(w lexicon.WordID) bool {
+	var buf [MaxTaps]byte
+	key := d.Model().AppendKeyOf(buf[:0], w)
+	if d.ntaps < 3 || len(key) != d.ntaps {
+		return false
+	}
+	differences := 0
+	for i, ch := range key {
+		if d.taps[i].Far[d.lit[i]-'a'] > 0.3 {
+			return false
+		}
+		if ch != d.lit[i] {
+			differences++
+		}
+	}
+	return differences == 1
 }
 
 // protected reports whether the user marked the typed word's form: an
