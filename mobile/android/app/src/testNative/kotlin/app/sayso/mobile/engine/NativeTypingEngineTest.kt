@@ -98,6 +98,25 @@ class NativeTypingEngineTest {
     }
 
     @Test
+    fun apostropheFromSymbolsKeepsTheWholeWordOnReturnToLetters() {
+        val symbols = KeyboardLayouts.build(KeyboardMode.SYMBOLS, 1000f, 400f, 10f, 20f)
+        val apostrophe = symbols.keys.single { it.spec.code == '\''.code }.spec.label
+        for ((stem, suffix) in listOf("ZorbLax" to "s", "we" to "ll")) {
+            val before = field.toString()
+            type(stem)
+            type(apostrophe)
+            engine.setLayout(KeyboardLayouts.build(KeyboardMode.LETTERS, 1000f, 400f, 10f, 20f).engineLayout())
+            type(suffix)
+            val word = "$stem'$suffix"
+            assertEquals(word, engine.suggestions().first().text)
+            repeat(suffix.length + 1) { backspace() }
+            assertEquals(before + stem, field.toString())
+            type("'$suffix ")
+            assertEquals("$before$word ", field.toString())
+        }
+    }
+
+    @Test
     fun touchesTypeLettersInTheirCase() {
         type("Hello")
         assertEquals("Hello", field.toString())

@@ -1,6 +1,8 @@
 package decoder
 
 import (
+	"strings"
+
 	"github.com/watzon/sayso/mobile/core/lexicon"
 )
 
@@ -417,6 +419,10 @@ func (d *Decoder) Decide(b Bonus) Decision {
 	}
 	var buf [MaxTaps + 8]byte
 	typed := d.Typed(buf[:0])
+	// An explicit possessive need not have its own dictionary entry.
+	if !lit.IsWord && strings.HasSuffix(string(typed), "'s") {
+		return dec
+	}
 	best := -1
 	for i := range cands {
 		if !d.sameAsTyped(&cands[i], typed) {

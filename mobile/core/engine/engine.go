@@ -7,6 +7,7 @@ package engine
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"unicode"
 	"unicode/utf8"
@@ -195,6 +196,11 @@ func (e *Engine) SetLayout(keys []touch.Key) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// Returning from the symbols page after an apostrophe resends the
+	// letter layout. The taps still belong to the same keys.
+	if len(e.word) > 0 && slices.Equal(l.Keys, e.layout.Keys) {
+		return nil
+	}
 	e.setTouchLayout(l, e.tm.P)
 	e.dec.SetTouch(e.tm)
 	e.resetWord()
