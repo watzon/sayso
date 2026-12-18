@@ -116,5 +116,47 @@ func (d *Decoder) NextPrior(p *touch.Prior) {
 			mass[ch.Char-'a'] += w * math.Exp(-float64(int(ch.BestCost)-int(nd.BestCost))*step)
 		}
 	}
+	// Names and explicit apostrophes are poor fits for common successors.
+	if d.ctxValid && !d.userCase && d.apos == 0 {
+		end = d.blendContext(&mass, end)
+	}
 	normalizeLog(&mass, end, &p.Letter, &p.Space)
+}
+
+// Keep the beam's alternatives, especially when the literal prefix matches
+// only a rare successor. Include explicit word endings so continuations
+// don't bias a complete word away from space.
+func (d *Decoder) blendContext(mass *[26]float64, end float64) float64 {
+	m := d.Model()
+	prefix := d.lit[:d.ntaps]
+	var next [26]float64
+	var buf [lexicon.MaxKeyLen]byte
+	var total, stop float64
+	m.Continuations(&d.ctx, prefix, func(w lexicon.WordID, cost float32) {
+		key := m.AppendKeyOf(buf[:0], w)
+		v := math.Exp(-float64(cost))
+		next[key[len(prefix)]-'a'] += v
+		total += v
+	})
+	lo, n := m.Lookup(prefix)
+	for w := lo; w < lo+uint32(n); w++ {
+		if m.Order(&d.ctx, w) > 1 {
+			stop += math.Exp(-float64(m.Cost(&d.ctx, w)))
+		}
+	}
+	total += stop
+	if total == 0 {
+		return end
+	}
+	base := end
+	for _, v := range mass {
+		base += v
+	}
+	// At most equal parts context and beam; taper off when the
+	// matching words account for less than 0.5% of successor probability.
+	scale := base / (total + 0.005)
+	for i, v := range next {
+		mass[i] += v * scale
+	}
+	return end + stop*scale
 }
