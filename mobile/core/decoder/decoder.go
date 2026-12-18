@@ -69,7 +69,7 @@ var DefaultParams = Params{
 	MaxCandCost: 40,
 	LongWord:    6,
 
-	ProtectMargin: 8,
+	ProtectMargin: 10,
 }
 
 // hyp is one path through a trie: the node reached, the spatial and edit
