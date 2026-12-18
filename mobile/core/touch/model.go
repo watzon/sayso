@@ -22,7 +22,7 @@ type Params struct {
 }
 
 // DefaultParams are the tuned defaults (see the replay benchmark).
-var DefaultParams = Params{SigmaFrac: 0.28, CoreFrac: 0.5, MaxBorrow: 0.22, Tau: 3}
+var DefaultParams = Params{SigmaFrac: 0.28, CoreFrac: 0.52, MaxBorrow: 0.2, Tau: 4}
 
 // NoPrior marks a key the language model has no opinion on.
 var NoPrior = float32(math.Inf(-1))
@@ -50,7 +50,7 @@ type Model struct {
 func NewModel(l *Layout, p Params) *Model {
 	m := &Model{L: l, P: p}
 	for i, k := range l.Keys {
-		m.setShape(i, p.SigmaFrac*k.W, p.SigmaFrac*k.H, 0)
+		m.setShape(i, p.SigmaFrac*m.targetWidth(i), p.SigmaFrac*k.H, 0)
 	}
 	return m
 }
@@ -74,10 +74,28 @@ func (m *Model) SetOffset(i int, dx, dy float32) { m.off[i] = [2]float32{dx, dy}
 // Offset is key i's learned shift.
 func (m *Model) Offset(i int) (float32, float32) { return m.off[i][0], m.off[i][1] }
 
-// LogLik is the log density of a tap at (x, y) for key i.
+func (m *Model) targetWidth(i int) float32 {
+	w := m.L.Keys[i].W
+	if m.L.kinds[i] == KindSpace {
+		return min(w, m.L.pitch)
+	}
+	return w
+}
+
+// horizontalMiss measures from the nearest target centre. A wide space
+// bar has a pitch-wide target anywhere it fits along the bar.
+func (m *Model) horizontalMiss(i int, dx float32) float32 {
+	if m.L.kinds[i] == KindSpace {
+		span := max(0, (m.L.Keys[i].W-m.L.pitch)/2)
+		return dx - min(span, max(-span, dx))
+	}
+	return dx
+}
+
+// LogLik scores a tap at (x, y) for key i.
 func (m *Model) LogLik(i int, x, y float32) float32 {
 	cx, cy := m.L.Center(i)
-	zx := x - cx - m.off[i][0]
+	zx := m.horizontalMiss(i, x-cx-m.off[i][0])
 	zy := y - cy - m.off[i][1]
 	v := &m.inv[i]
 	return m.logNorm[i] - 0.5*(zx*zx*v[0]+zy*zy*v[1]-2*zx*zy*v[2])
@@ -177,7 +195,12 @@ func (m *Model) inCore(i int, x, y float32) bool {
 	k := &m.L.Keys[i]
 	cx, cy := m.L.Center(i)
 	px, py := x-m.off[i][0], y-m.off[i][1]
-	return abs(px-cx) <= m.P.CoreFrac*k.W/2 && abs(py-cy) <= m.P.CoreFrac*k.H/2
+	// A learned shift must not expose the printed centre to borrowing.
+	guard := min(m.P.CoreFrac/2, 0.1)
+	if abs(x-cx) <= guard*k.W && abs(y-cy) <= guard*k.H {
+		return true
+	}
+	return abs(m.horizontalMiss(i, px-cx)) <= m.P.CoreFrac*m.targetWidth(i)/2 && abs(py-cy) <= m.P.CoreFrac*k.H/2
 }
 
 func abs(f float32) float32 {

@@ -151,12 +151,10 @@ func New(m *lexicon.Model, journal string) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.layout = l
-	e.tm = touch.NewModel(l, touch.DefaultParams)
+	e.setTouchLayout(l, touch.DefaultParams)
 	e.dec = decoder.New(m, e.tm, decoder.DefaultParams)
 	e.autocorrect, e.predictions = AutocorrectNormal, true
 	e.bonus.m = m
-	e.applyOffsets()
 	e.refreshPersonal()
 	e.refreshContext()
 	return e, nil
@@ -197,18 +195,22 @@ func (e *Engine) SetLayout(keys []touch.Key) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.setTouchLayout(l, e.tm.P)
+	e.dec.SetTouch(e.tm)
+	e.resetWord()
+	e.pending = nil
+	return nil
+}
+
+func (e *Engine) setTouchLayout(l *touch.Layout, p touch.Params) {
 	e.layout = l
-	e.tm = touch.NewModel(l, e.tm.P)
+	e.tm = touch.NewModel(l, p)
 	rows := make([]int, l.Len())
 	for i := range rows {
 		rows[i] = l.Row(i)
 	}
 	e.learn.SetRows(rows)
 	e.applyOffsets()
-	e.dec.SetTouch(e.tm)
-	e.resetWord()
-	e.pending = nil
-	return nil
 }
 
 // SetTouchParams changes the touch model's tuning (the replay benchmark).

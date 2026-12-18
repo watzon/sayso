@@ -9,7 +9,9 @@ import "math"
 
 const (
 	// MaxDrift is the largest learned offset on each axis, in pitches.
-	MaxDrift = 0.3
+	MaxDrift = 0.4
+	// Keep more clearance between centres on the narrower horizontal axis.
+	maxHorizontal = 0.3
 	// MaxStep is the most one tap may move an estimate on each axis.
 	MaxStep = 0.05
 	// outlier: taps farther than this from the centre teach nothing.
@@ -17,9 +19,9 @@ const (
 	// shrink is how many taps a level needs to count half.
 	shrink = 20
 	// A row can lean opposite the board; trust it sooner than a single key.
-	rowShrink = 8
+	rowShrink = 3
 	// rate is the slowest learning rate (a running mean of this many taps).
-	rate = 60
+	rate = 120
 	// MaxOffsetKeys is the most keys and rows the learner tracks.
 	MaxOffsetKeys = 96
 )
@@ -35,7 +37,7 @@ func (e *estimate) add(dx, dy float64) {
 	k := 1 / math.Min(e.N, rate)
 	e.X += clamp((dx-e.X)*k, MaxStep)
 	e.Y += clamp((dy-e.Y)*k, MaxStep)
-	e.X = clamp(e.X, MaxDrift)
+	e.X = clamp(e.X, maxHorizontal)
 	e.Y = clamp(e.Y, MaxDrift)
 }
 
@@ -83,7 +85,7 @@ func (o *Offsets) Of(key, row int) (float32, float32) {
 	y += wr * (r.Y - y)
 	x += wk * (k.X - x)
 	y += wk * (k.Y - y)
-	return float32(clamp(x, MaxDrift)), float32(clamp(y, MaxDrift))
+	return float32(clamp(x, maxHorizontal)), float32(clamp(y, MaxDrift))
 }
 
 // Samples is how many taps the key has taught.
