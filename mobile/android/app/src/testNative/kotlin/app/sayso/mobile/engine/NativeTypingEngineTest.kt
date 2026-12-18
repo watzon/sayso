@@ -1,7 +1,9 @@
 package app.sayso.mobile.engine
 
+import android.text.InputType
 import app.sayso.mobile.keyboard.KeyboardLayouts
 import app.sayso.mobile.keyboard.KeyboardMode
+import app.sayso.mobile.keyboard.editorFlagsFor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,6 +129,31 @@ class NativeTypingEngineTest {
         type("I want teh")
         val a = engine.onSpaceOrPunct(' ')
         assertEquals(CommitAction(3, "the ", wasAutocorrect = true, original = "teh"), a)
+    }
+
+    @Test
+    fun browserFieldsSuggestCorrectAndExpandKeys() {
+        val j = layout.keys.first { it.code == 'j'.code }
+        for (input in listOf(0x2ac0a1, 0x2ac001)) {
+            engine.setEditorFlags(editorFlagsFor(input, 0))
+            engine.setContext("")
+            type("I want teh")
+            assertTrue(engine.suggestions().isNotEmpty())
+            assertEquals("the ", engine.onSpaceOrPunct(' ').text)
+            engine.setContext("I want t")
+            // After 't', the expected 'h' reaches into the left edge of 'j'.
+            assertEquals('h'.code, engine.onTouch(j.left + 1f, j.centerY, 0, false))
+        }
+    }
+
+    @Test
+    fun filterDoesNotLearnOrCorrect() {
+        engine.setEditorFlags(editorFlagsFor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_FILTER, 0))
+        type("flurbo is here. flurbo is here. I want teh")
+        assertTrue(engine.suggestions().isEmpty())
+        assertEquals(" ", engine.onSpaceOrPunct(' ').text)
+        engine.setEditorFlags(TEXT)
+        assertTrue(engine.personalWords().isEmpty())
     }
 
     @Test

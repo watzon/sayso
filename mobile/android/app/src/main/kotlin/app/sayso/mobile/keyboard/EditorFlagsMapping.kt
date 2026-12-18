@@ -37,14 +37,18 @@ fun editorFlagsFor(inputType: Int, imeOptions: Int): EditorFlags {
     }
     val noLearning = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
     val textField = typeClass == InputType.TYPE_CLASS_TEXT && kind == InputKind.TEXT
-    val filter = variation == InputType.TYPE_TEXT_VARIATION_FILTER
+    val filter = textField && variation == InputType.TYPE_TEXT_VARIATION_FILTER
     val noSuggestions = inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+    // Chromium can set NO_SUGGESTIONS for HTML autocomplete=off while still requesting autocorrect.
+    val browserCorrection = (variation == InputType.TYPE_TEXT_VARIATION_NORMAL ||
+        variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT) &&
+        inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0
     val capFlags = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
     return EditorFlags(
-        privacy = noLearning || kind == InputKind.PASSWORD,
+        privacy = noLearning || filter || (kind != InputKind.TEXT && typeClass != InputType.TYPE_CLASS_DATETIME),
         autoCapitalize = textField && inputType and capFlags != 0,
         inputKind = kind,
-        suggestionsAllowed = textField && !filter && !noSuggestions,
+        suggestionsAllowed = textField && !filter && (!noSuggestions || browserCorrection),
     )
 }
 

@@ -52,6 +52,43 @@ class EditorFlagsMappingTest {
     }
 
     @Test
+    fun chromeAndSearchRequestCorrectionEvenWithNoSuggestions() {
+        for (type in listOf(0x2ac0a1, 0x2ac001)) {
+            val flags = editorFlagsFor(type, EditorInfo.IME_ACTION_SEARCH)
+            assertTrue(flags.suggestionsAllowed)
+            assertFalse(flags.privacy)
+            val privateFlags = editorFlagsFor(type, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+            assertTrue(privateFlags.privacy)
+            assertTrue(privateFlags.suggestionsAllowed)
+            assertFalse(editorFlagsFor(type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT.inv(), 0).suggestionsAllowed)
+        }
+    }
+
+    @Test
+    fun restrictedFieldsNeverSuggestOrLearnEvenWithConflictingFlags() {
+        val restricted = listOf(
+            text or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            text or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            text or InputType.TYPE_TEXT_VARIATION_URI,
+            text or InputType.TYPE_TEXT_VARIATION_FILTER,
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE,
+        )
+        val conflict = InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        for (type in restricted) {
+            for (input in listOf(type, type or conflict)) {
+                val flags = editorFlagsFor(input, 0)
+                assertFalse("suggestions for $input", flags.suggestionsAllowed)
+                assertTrue("privacy for $input", flags.privacy)
+            }
+        }
+    }
+
+    @Test
     fun numberAndPhoneFieldsMapToTheirKinds() {
         assertEquals(InputKind.NUMBER, editorFlagsFor(InputType.TYPE_CLASS_NUMBER, 0).inputKind)
         assertEquals(InputKind.PHONE, editorFlagsFor(InputType.TYPE_CLASS_PHONE, 0).inputKind)
