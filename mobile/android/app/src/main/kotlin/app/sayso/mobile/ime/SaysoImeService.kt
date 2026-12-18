@@ -356,9 +356,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         keyboardView.mode = initialMode(flags)
 
         session = EditorSession(editor, info.initialSelStart.coerceAtLeast(0))
-        val before = editor.textBeforeCursor(CONTEXT_LENGTH)
-        engine.setContext(before)
-        session?.resetEmojiContext(before.takeIf { suggestEmoji })
+        val before = loadContext()
         if (settings.typingDiagnosticsEnabled && !flags.privacy && info.inputType != InputType.TYPE_NULL) {
             diagnosticEditor = info
             logGeneration = TypingLogs.generation
@@ -371,10 +369,15 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     private val suggestEmoji get() = settings.emojiSuggestionsEnabled && flags.suggestionsAllowed && !flags.privacy
 
-    private fun resetContext() {
+    private fun loadContext(): String {
         val before = editor.textBeforeCursor(CONTEXT_LENGTH)
         engine.setContext(before)
-        session?.resetEmojiContext(before.takeIf { suggestEmoji })
+        session?.resetContext(before.takeIf { suggestEmoji || flags.autoCapitalize }, suggestEmoji)
+        return before
+    }
+
+    private fun resetContext() {
+        val before = loadContext()
         log?.move(before)
     }
 
@@ -492,7 +495,7 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
         }
         s.apply(period)
         log?.doubleSpace(period)
-        engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+        engine.setContext(s.context ?: editor.textBeforeCursor(CONTEXT_LENGTH))
         revertWord = null
         voice.clearInsertion()
         afterEdit()
@@ -522,13 +525,11 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
             s.apply(period, capture)
             restored = period.text
             kind = "undo_double_space"
-            engine.setContext(editor.textBeforeCursor(CONTEXT_LENGTH))
+            engine.setContext(s.context ?: editor.textBeforeCursor(CONTEXT_LENGTH))
         } else if (!selected.isNullOrEmpty()) {
             if (active != null) deleted = selected.takeLast(64).toString()
             currentInputConnection?.commitText("", 1)
-            val before = editor.textBeforeCursor(CONTEXT_LENGTH)
-            engine.setContext(before)
-            if (s.emojiContext != null) s.resetEmojiContext(before)
+            loadContext()
         } else {
             // Right after an autocorrect the engine restores what was typed, without the separator.
             val action = engine.onBackspace()
@@ -738,7 +739,9 @@ class SaysoImeService : InputMethodService(), KeyboardActionListener {
 
     private fun afterEdit() {
         if (flags.autoCapitalize && keyboardView.mode == KeyboardMode.LETTERS) {
-            val caps = (currentInputConnection?.getCursorCapsMode(inputType) ?: 0) != 0
+            val caps = session?.capsWanted(inputType) { mask ->
+                currentInputConnection?.getCursorCapsMode(mask) ?: 0
+            } == true
             shift.onCapsMode(caps)
         }
         if (!emojiSearching) keyboardView.shift = shift.state

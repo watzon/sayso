@@ -15,6 +15,12 @@ enum class ImeAction(val editorAction: Int, val label: String) {
     PREVIOUS(EditorInfo.IME_ACTION_PREVIOUS, "back"),
 }
 
+private const val CAP_FLAGS = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+    InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+
+internal fun capsMask(inputType: Int): Int =
+    (inputType and CAP_FLAGS).takeIf { it != 0 } ?: InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+
 /** Maps an editor's inputType and imeOptions to the flags the engine needs. */
 fun editorFlagsFor(inputType: Int, imeOptions: Int): EditorFlags {
     val typeClass = inputType and InputType.TYPE_MASK_CLASS
@@ -43,10 +49,13 @@ fun editorFlagsFor(inputType: Int, imeOptions: Int): EditorFlags {
     val browserCorrection = (variation == InputType.TYPE_TEXT_VARIATION_NORMAL ||
         variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT) &&
         inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0
-    val capFlags = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+    // NO_SUGGESTIONS controls prediction, not case. Search and Go often take identifiers,
+    // so only opt those fields in when the editor explicitly requests capitalization.
+    val action = imeActionFor(imeOptions)
+    val prose = action != ImeAction.SEARCH && action != ImeAction.GO
     return EditorFlags(
         privacy = noLearning || filter || (kind != InputKind.TEXT && typeClass != InputType.TYPE_CLASS_DATETIME),
-        autoCapitalize = textField && inputType and capFlags != 0,
+        autoCapitalize = textField && !filter && (prose || inputType and CAP_FLAGS != 0),
         inputKind = kind,
         suggestionsAllowed = textField && !filter && (!noSuggestions || browserCorrection),
     )

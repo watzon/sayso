@@ -132,6 +132,27 @@ class NativeTypingEngineTest {
     }
 
     @Test
+    fun sentenceCaseSurvivesCorrectionsSuggestionsAndSwipes() {
+        engine.setEditorFlags(editorFlagsFor(0x220001, 0))
+        type("Hello. Teh ")
+        assertEquals("Hello. The ", field.toString())
+        type("end. ")
+        val predictions = engine.suggestions()
+        assertTrue(predictions.isNotEmpty())
+        val first = predictions.first().text
+        assertTrue(first, first.first().isUpperCase())
+        assertEquals("$first ", engine.pickSuggestion(0).text)
+
+        engine.setContext("Hello. ")
+        val trace = "hello".flatMapIndexed { i, c ->
+            val key = layout.keys.first { it.code == c.code }
+            listOf(key.centerX, key.centerY, i * 80f)
+        }.toFloatArray()
+        assertEquals("Hello", engine.onSwipe(trace, 5, shifted = true).text)
+        assertEquals("Hello", engine.suggestions().first().text)
+    }
+
+    @Test
     fun browserFieldsSuggestCorrectAndExpandKeys() {
         val j = layout.keys.first { it.code == 'j'.code }
         for (input in listOf(0x2ac0a1, 0x2ac001)) {

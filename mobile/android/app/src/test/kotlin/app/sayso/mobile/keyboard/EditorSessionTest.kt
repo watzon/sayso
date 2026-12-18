@@ -27,11 +27,61 @@ private class FakeEditor(initial: String = "") : TextEditor {
 }
 
 class EditorSessionTest {
+    @Test fun sentenceBoundariesWithAnUnresponsiveEditor() {
+        val editor = FakeEditor()
+        val session = EditorSession(editor, 0)
+        for (before in listOf("", "Hello. ", "What? ", "Wait! ", "Hello\n", "hello.  ")) {
+            session.resetCursor(before.length)
+            session.resetContext(before, suggestEmoji = false)
+            assertTrue(before, session.capsWanted(0x220001) { 0 })
+            assertEquals(null, session.emojiContext)
+        }
+        for (before in listOf("example.com", "3.14", "...", "... ", "for.", "Hello ", "Hello. N")) {
+            session.resetCursor(before.length)
+            session.resetContext(before)
+            assertFalse(before, session.capsWanted(0x2a80a1) { 0x4000 })
+        }
+    }
+
+    @Test fun capsQueryPreservesRequestedModesWhenContextUnavailable() {
+        val session = EditorSession(FakeEditor(), 20)
+        for ((type, mask) in listOf(0x280001 to 0x4000, 0x2ac0a1 to 0x4000, 0x2001 to 0x2000, 0x1001 to 0x1000)) {
+            assertTrue(session.capsWanted(type) { assertEquals(mask, it); mask })
+            assertFalse(session.capsWanted(type) { 0 })
+        }
+    }
+
+    @Test fun doubleSpaceUndoAndReturnFromSymbolsFollowCommittedText() {
+        val editor = FakeEditor("Hello")
+        val session = EditorSession(editor, 5)
+        session.resetContext("Hello", suggestEmoji = false)
+        val shift = ShiftState()
+        val period = DoubleSpacePeriod()
+        fun refresh(staleCaps: Int = 0) = shift.onCapsMode(session.capsWanted(0x280001) { staleCaps })
+        period.onSpace("lo", 0, true)
+        session.insert(" ")
+        session.apply(period.onSpace(editor.textBeforeCursor(2), 50, true)!!)
+        refresh()
+        assertEquals(Shift.AUTO, shift.state)
+        session.apply(period.onBackspace(editor.textBeforeCursor(2))!!)
+        refresh(0x4000)
+        assertEquals(Shift.OFF, shift.state)
+        session.deleteCharBefore()
+        session.insert(".")
+        session.insert(" ")
+        refresh() // Back on letters after both symbol edits.
+        assertEquals(Shift.AUTO, shift.state)
+        session.insert("N")
+        shift.onLetter()
+        refresh(0x4000)
+        assertEquals(Shift.OFF, shift.state)
+    }
+
     @Test fun emojiReplacesComposingButAppendsAfterSpaceAndUndoesAsOneEdit() {
         for (suffix in listOf("", " ")) {
             val editor = FakeEditor("a ")
             val session = EditorSession(editor, 2)
-            session.resetEmojiContext("a ")
+            session.resetContext("a ")
             for (c in "wave$suffix") session.insert(c.toString())
             val prefix = if (suffix.isEmpty()) "a " else "a wave "
             assertEquals(CommitAction(if (suffix.isEmpty()) 4 else 0, "👋🏾 "), session.acceptEmoji("👋🏾"))
@@ -47,9 +97,9 @@ class EditorSessionTest {
     @Test fun staleOrDisabledContextCannotReplaceHostText() {
         val editor = FakeEditor("draft")
         val session = EditorSession(editor, 5)
-        session.resetEmojiContext("pizza")
+        session.resetContext("pizza")
         assertEquals(null, session.acceptEmoji("🍕"))
-        session.resetEmojiContext(null)
+        session.resetContext(null)
         session.insert("fire")
         assertEquals(null, session.emojiContext)
         assertEquals(null, session.acceptEmoji("🔥"))

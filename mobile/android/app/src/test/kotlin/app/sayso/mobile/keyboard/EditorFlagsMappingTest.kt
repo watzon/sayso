@@ -12,6 +12,30 @@ class EditorFlagsMappingTest {
     private val text = InputType.TYPE_CLASS_TEXT
 
     @Test
+    fun proseDefaultsToSentenceCapsIndependentlyOfSuggestions() {
+        for (type in listOf(text, 0x220001, 0x280001, 0x228001, 0x200001, 0x2a80a1, 0x2ac0a1)) {
+            assertTrue("caps for $type", editorFlagsFor(type, 0).autoCapitalize)
+        }
+        assertFalse(editorFlagsFor(0x280001, 0).suggestionsAllowed)
+        for (action in listOf(EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_GO)) {
+            assertFalse(editorFlagsFor(0x2a80a1, action).autoCapitalize)
+            assertTrue(editorFlagsFor(0x2ac0a1, action).autoCapitalize)
+        }
+    }
+
+    @Test
+    fun nonProseNeverCapitalizes() {
+        for (type in listOf(0, InputType.TYPE_CLASS_DATETIME, InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE, text or InputType.TYPE_TEXT_VARIATION_FILTER,
+            text or InputType.TYPE_TEXT_VARIATION_PASSWORD, text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, text or InputType.TYPE_TEXT_VARIATION_URI,
+            text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, text or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)) {
+            assertFalse(editorFlagsFor(type, 0).autoCapitalize)
+            assertFalse(editorFlagsFor(type or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 0).autoCapitalize)
+        }
+    }
+
+    @Test
     fun plainSentenceTextLearnsAndCapitalizes() {
         val flags = editorFlagsFor(text or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 0)
         assertFalse(flags.privacy)

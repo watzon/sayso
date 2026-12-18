@@ -1,5 +1,7 @@
 package app.sayso.mobile.keyboard
 
+import android.text.InputType
+import android.text.TextUtils
 import app.sayso.mobile.engine.CommitAction
 import app.sayso.mobile.engine.TypingEngine
 import app.sayso.mobile.engine.isWordChar
@@ -21,14 +23,45 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
     var expectedCursor: Int = cursor
         private set
 
-    // Mirror only the bounded suffix needed for suggestions, without a binder read per tap.
-    internal var emojiContext: String? = null
+    // WebViews can still report the previous cursor after commitText. Keep one
+    // bounded suffix for both capitalization and (when enabled) emoji matches.
+    internal var context: String? = null
         private set
+    private var suggestEmoji = false
+    internal val emojiContext get() = context.takeIf { suggestEmoji }
     private var lastEmoji: String? = null
 
-    internal fun resetEmojiContext(before: String?) {
-        emojiContext = before?.takeLast(WORD_LOOKBACK)
+    internal fun resetContext(before: String?, suggestEmoji: Boolean = true) {
+        context = before?.takeLast(WORD_LOOKBACK)
+        this.suggestEmoji = suggestEmoji
         lastEmoji = null
+    }
+
+    internal fun capsWanted(inputType: Int, cursorCapsMode: (Int) -> Int): Boolean {
+        val mask = capsMask(inputType)
+        val before = context.orEmpty()
+        if (before.isEmpty()) return cursorCapsMode(mask) != 0 || expectedCursor == 0
+        if (mask == InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {
+            // Include non-breaking spaces used by web editors. Leave quotes,
+            // dotted abbreviations and explicit word/character modes to Android.
+            var end = before.length
+            while (end > 0 && before[end - 1].isWhitespace()) {
+                if (before[end - 1] == '\n') return true
+                end--
+            }
+            if (end == 0) return before.length == expectedCursor || cursorCapsMode(mask) != 0
+            if (end < before.length) {
+                when (before[end - 1]) {
+                    '!', '?' -> return true
+                    '.' -> {
+                        var i = end - 2
+                        while (i >= 0 && before[i].isLetter()) i--
+                        if (i < 0 || before[i] != '.') return true
+                    }
+                }
+            }
+        }
+        return TextUtils.getCapsMode(before, before.length, mask) != 0
     }
 
     internal fun acceptEmoji(form: String): CommitAction? {
@@ -55,7 +88,7 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
 
     fun resetCursor(cursor: Int) {
         expectedCursor = cursor
-        resetEmojiContext(null)
+        resetContext(null)
         pending.clear()
     }
 
@@ -74,7 +107,7 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
 
     private fun moveCursor(delta: Int) {
         lastEmoji = null
-        if (delta < 0) emojiContext = emojiContext?.dropLast(-delta)
+        if (delta < 0) context = context?.dropLast(-delta)
         expectedCursor += delta
         pending.addLast(expectedCursor)
         if (pending.size > MAX_PENDING) pending.removeFirst()
@@ -103,7 +136,7 @@ class EditorSession(private val editor: TextEditor, cursor: Int) {
 
     fun insert(text: String) {
         editor.insert(text)
-        emojiContext = emojiContext?.let { (it + text).takeLast(WORD_LOOKBACK) }
+        context = context?.let { (it + text).takeLast(WORD_LOOKBACK) }
         moveCursor(text.length)
     }
 
