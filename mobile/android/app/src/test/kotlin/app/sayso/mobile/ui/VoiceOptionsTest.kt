@@ -98,6 +98,7 @@ class VoiceOptionsTest {
         assertTrue(styleHints(CloudStyleProvider.OPENAI_COMPATIBLE).needsModel)
         assertFalse(asrHints(CloudAsrProvider.GROQ).needsBaseUrl)
         assertEquals("whisper-large-v3-turbo", asrHints(CloudAsrProvider.GROQ).model)
+        assertEquals("gpt-6.1-terra", styleHints(CloudStyleProvider.OPENAI).model)
         assertEquals("claude-haiku-4-5", styleHints(CloudStyleProvider.ANTHROPIC).model)
     }
 }

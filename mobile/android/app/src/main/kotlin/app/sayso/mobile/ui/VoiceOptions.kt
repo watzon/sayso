@@ -108,7 +108,7 @@ fun asrHints(p: CloudAsrProvider): CloudFieldHints = when (p) {
 }
 
 fun styleHints(p: CloudStyleProvider): CloudFieldHints = when (p) {
-    CloudStyleProvider.OPENAI -> CloudFieldHints("https://api.openai.com/v1", "gpt-5-mini", needsBaseUrl = false, needsModel = false)
+    CloudStyleProvider.OPENAI -> CloudFieldHints("https://api.openai.com/v1", "gpt-6.1-terra", needsBaseUrl = false, needsModel = false)
     CloudStyleProvider.ANTHROPIC -> CloudFieldHints("https://api.anthropic.com/v1", "claude-haiku-4-5", needsBaseUrl = false, needsModel = false)
     CloudStyleProvider.OPENAI_COMPATIBLE, CloudStyleProvider.OFF ->
         CloudFieldHints("https://your-server/v1", "Model name", needsBaseUrl = true, needsModel = true)

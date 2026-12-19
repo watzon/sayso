@@ -126,7 +126,7 @@ func Enhance(ctx context.Context, cfg Config, system, user string) (string, erro
 	case StyleOff:
 		return "", ErrOff
 	case StyleOpenAI:
-		return chat(ctx, cfg, openAIBase, "gpt-5-mini", true, system, user)
+		return chat(ctx, cfg, openAIBase, "gpt-6.1-terra", true, system, user)
 	case StyleOpenAICompatible:
 		return chat(ctx, cfg, "", "", false, system, user)
 	case StyleAnthropic:
