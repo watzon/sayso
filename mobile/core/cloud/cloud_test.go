@@ -110,6 +110,23 @@ func TestEnhanceOpenAI(t *testing.T) {
 	}
 }
 
+func TestEnhanceOpenAIDefaultModel(t *testing.T) {
+	var gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model string `json:"model"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		gotModel = req.Model
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Edited."}}]}`))
+	}))
+	defer srv.Close()
+	got, err := Enhance(ctxFor(t, 5*time.Second), Config{Provider: StyleOpenAI, APIKey: "sk-2", BaseURL: srv.URL}, "sys", "user text")
+	if err != nil || got != "Edited." || gotModel != "gpt-6.1-terra" {
+		t.Errorf("got %q %v model %q, want %q", got, err, gotModel, "gpt-6.1-terra")
+	}
+}
+
 func TestEnhanceAnthropic(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

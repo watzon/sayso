@@ -138,7 +138,7 @@ as the keyboard.
 `SAYSO_STYLE_*` for enhancement: OpenAI, OpenAI-compatible, Anthropic), the
 API key, the server (empty: the provider's; OpenAI-compatible needs one and
 may have no key), the model (empty: `whisper-1`, `whisper-large-v3-turbo`,
-`gpt-5-mini`, `claude-haiku-4-5`; OpenAI-compatible needs one), and
+`gpt-6.1-terra`, `claude-haiku-4-5`; OpenAI-compatible needs one), and
 `timeout_ms` (0 or less: `SAYSO_DEFAULT_TIMEOUT_MS`, 3000; at most 120000).
 The core never stores or logs the key and cuts it from error text. Output
 buffers hold `SAYSO_VOICE_TEXT_CAP` (64 KiB) bytes. These calls read what
