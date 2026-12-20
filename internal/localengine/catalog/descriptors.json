@@ -817,11 +817,12 @@
     },
     "sherpa-onnx/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8": {
       "source": {"kind": "archive", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"},
-      "digest": "6fd8aaafb4eae49c2ad2b09db1024e1ecc5496524a8c511cf07ea1857fd777d3",
+      "digest": "fb8690c83620f316a73b4f8dc7f3ee0d47c70feb8ffac9d1701afe59a74132fc",
       "files": [
         {"path": "README.md", "size": 4905, "sha256": "701a3375e3fe77308d280c673d34146162d2f1602b44f97d99086e3f537a1119"},
+        {"path": "bpe.vocab", "size": 117408, "sha256": "41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804"},
         {"path": "decoder.int8.onnx", "size": 11845274, "sha256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"},
-        {"path": "encoder.int8.onnx", "size": 652282294, "sha256": "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479"},
+        {"path": "encoder.int8.onnx", "size": 653312901, "sha256": "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8"},
         {"path": "joiner.int8.onnx", "size": 6355277, "sha256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"},
         {"path": "test_wavs/de.wav", "size": 121388, "sha256": "36d3c4845b9808a1656a2a2e92d884590e2db94389e6fe559643291ae0cd3710"},
         {"path": "test_wavs/en.wav", "size": 184608, "sha256": "148b936b43ce7c546a866e64da059f0458aee2d65e617f16e9d94f06e8d99ed6"},
