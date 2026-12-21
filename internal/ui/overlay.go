@@ -224,7 +224,11 @@ func (a *App) OverlayView(c *mu.Context) {
 	if a.ov.probe != nil {
 		a.ov.probe.frame(c.Now(), time.Now(), a.state.Kind == dictation.StateRecording)
 	}
-	p := a.look(c)
+	zoom := float32(1)
+	if a.cfg.Overlay.Style != config.OverlayNotch {
+		zoom = a.cfg.Overlay.Size.Scale()
+	}
+	p := a.lookWithZoom(c, zoom)
 	c.Root().Background(mu.Color{})
 	if a.overlayAnimates() {
 		c.AnimationFrame()
@@ -235,11 +239,9 @@ func (a *App) OverlayView(c *mu.Context) {
 	a.ov.cardShown = false
 	a.ov.lastPress, a.ov.press = a.ov.press, overlayPress{}
 	if a.cfg.Overlay.Style == config.OverlayNotch {
-		c.SetZoom(1)
 		a.ov.slipM.exit = exitFold
 		a.notchView(c, p)
 	} else {
-		c.SetZoom(a.cfg.Overlay.Size.Scale())
 		a.ov.slipM.exit = exitPoint
 		a.pillView(c, p)
 	}
@@ -376,14 +378,14 @@ func (a *App) followCard(c *mu.Context) {
 }
 
 func (a *App) pillView(c *mu.Context, p theme.Colors) {
-	k := a.cfg.Overlay.Size.Scale()
+	z := c.Zoom()
 	// The slip and the pill sit at the window edge nearer the display edge;
 	// the slip grows away from it, so the pill never moves. The slip is the
 	// first child, so the pill draws over it and the slip comes out from
 	// behind the pill; a reversed column puts it under the pill.
-	col := mu.Column(c).Fill().AlignItems(mu.Center).Justify(mu.End).Padding(0, 0, overlayMargin/k, 0)
+	col := mu.Column(c).Fill().AlignItems(mu.Center).Justify(mu.End).Padding(0, 0, overlayMargin/z, 0)
 	if a.ov.previewBelow {
-		col.Reverse().Padding(overlayMargin/k, 0, 0, 0)
+		col.Reverse().Padding(overlayMargin/z, 0, 0, 0)
 	}
 	col.Children(func() {
 		a.previewSlip(c, p)

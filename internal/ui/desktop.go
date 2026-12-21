@@ -51,6 +51,8 @@ type Desktop struct {
 	wasRecording bool
 	// focusTracker replaces the platform's tracker in tests.
 	focusTracker platform.FocusTracker
+	// x11DPI replaces platform.X11DPI in tests.
+	x11DPI func() float64
 }
 
 var (
@@ -78,6 +80,7 @@ func NewDesktop(a *App) *Desktop {
 // Start makes the windows and the tray item. showHub opens the hub now.
 func (d *Desktop) Start(showHub bool) {
 	RegisterFonts()
+	d.refreshUIScale()
 	d.SetThemeMode(d.a.cfg.Appearance.Theme)
 	// The system title bar is a Linux choice;
 	// macOS and Windows always draw the paper up to the top edge.
@@ -85,8 +88,11 @@ func (d *Desktop) Start(showHub bool) {
 	if runtime.GOOS == "linux" && d.a.cfg.Appearance.SystemTitleBar {
 		style = mygo.TitleBarDefault
 	}
+	s := d.a.uiScaleFactor()
 	d.hub = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Sayso", Width: HubWidth, Height: HubHeight, MinWidth: HubMinWidth, MinHeight: HubMinHeight,
+		Title: "Sayso",
+		Width: scaleDim(HubWidth, s), Height: scaleDim(HubHeight, s),
+		MinWidth: scaleDim(HubMinWidth, s), MinHeight: scaleDim(HubMinHeight, s),
 		TitleBarStyle: style, StateKey: "hub", Hidden: !showHub, Content: mu.View(d.a.HubView),
 		// As the Rust app (app.rs): the sidebar's 52 px top padding leaves
 		// room for the controls here.
@@ -115,7 +121,56 @@ func (d *Desktop) Start(showHub bool) {
 	}
 }
 
-func (d *Desktop) overlaySize() (int, int) { return OverlayWindowSize(d.a.cfg.Overlay) }
+// scaleDim scales a logical window dimension by the base UI zoom factor.
+func scaleDim(v int, scale float32) int {
+	if scale <= 0 || scale == 1 {
+		return v
+	}
+	return int(math.Ceil(float64(v) * float64(scale)))
+}
+
+// primaryDisplayScale returns the scale factor of the primary display, or 1.
+func primaryDisplayScale(displays []mygo.Display) float64 {
+	for _, disp := range displays {
+		if disp.Primary && disp.ScaleFactor > 0 {
+			return disp.ScaleFactor
+		}
+	}
+	if len(displays) > 0 && displays[0].ScaleFactor > 0 {
+		return displays[0].ScaleFactor
+	}
+	return 1
+}
+
+// refreshUIScale reads Linux X11 Xft.dpi and updates App's base UI zoom factor.
+// It reports whether the scale changed.
+func (d *Desktop) refreshUIScale() bool {
+	readDPI := d.x11DPI
+	if readDPI == nil {
+		readDPI = platform.X11DPI
+	}
+	var displays []mygo.Display
+	if d.layer != nil {
+		displays = d.layer.displays()
+	}
+	scale := platform.ScaleForX11DPI(readDPI(), primaryDisplayScale(displays))
+	if scale == d.a.uiScaleFactor() {
+		return false
+	}
+	d.a.SetUIScale(scale)
+	return true
+}
+
+func (d *Desktop) overlaySize() (int, int) {
+	w, h := OverlayWindowSize(d.a.cfg.Overlay)
+	s := d.a.uiScaleFactor()
+	return scaleDim(w, s), scaleDim(h, s)
+}
+
+func (d *Desktop) popoverSize() (int, int) {
+	s := d.a.uiScaleFactor()
+	return scaleDim(PopoverW, s), scaleDim(PopoverH, s)
+}
 
 // overlayOptions are the overlay window's options. On macOS it must be a
 // panel: a plain window's surface tracks the pointer only while Sayso is
@@ -258,7 +313,8 @@ func (d *Desktop) showPopover() {
 	d.popoverClosing = false
 	if !w.IsVisible() {
 		cursor, tray, displays := d.layer.popoverAnchor()
-		if at, ok := placePopover(cursor, tray, displays, PopoverW, PopoverH); ok {
+		pw, ph := d.popoverSize()
+		if at, ok := placePopover(cursor, tray, displays, pw, ph); ok {
 			w.SetPosition(at.X, at.Y)
 		}
 	}
@@ -344,6 +400,8 @@ func (d *Desktop) windowOptions(which Window) (mygo.WindowOptions, bool) {
 	default:
 		return mygo.WindowOptions{}, false
 	}
+	s := d.a.uiScaleFactor()
+	opts.Width, opts.Height = scaleDim(opts.Width, s), scaleDim(opts.Height, s)
 	return opts, true
 }
 
@@ -352,7 +410,9 @@ func (d *Desktop) newPopover() *mygo.Window {
 	if d.tray == nil {
 		return nil
 	}
-	w := mygo.NewFlyout(popoverOptions(d.tray, mu.View(d.a.PopoverView)))
+	opts := popoverOptions(d.tray, mu.View(d.a.PopoverView))
+	opts.Width, opts.Height = d.popoverSize()
+	w := mygo.NewFlyout(opts)
 	// The flyout's own close, at its start: a press outside it or the loss
 	// of the keyboard. OnHide and OnClosed come after its fade, and only
 	// matter for a close OnClose did not hear.

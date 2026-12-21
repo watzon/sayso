@@ -281,6 +281,9 @@ func (d *Desktop) focusSeen(f platform.FocusFrame, ok bool) {
 // places a visible overlay again: on the primary display for a lost one,
 // or for a work area that changed.
 func (d *Desktop) displaysChanged() {
+	if d.refreshUIScale() {
+		d.Invalidate()
+	}
 	if d.focus.known {
 		found := false
 		for _, disp := range d.layer.displays() {
